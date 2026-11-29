@@ -183,25 +183,26 @@ def projection(receiver: Receiver | None = None, *, config=None) -> dict:
 
 def discover(receiver: Receiver | None = None) -> dict:
     """GET /api/picker/discover -- this receiver's bound VTXs and which is live."""
-    doc = {"connected": False, "picker_present": False, "reason": None,
+    doc = {"connected": False, "receiver_configured": receiver is not None,
+           "picker_present": False, "reason": None,
            "link": None, "linked_bb_id": None, "candidates": [],
            "fleet_readable": False}
     if receiver is None:
         doc["reason"] = NO_RECEIVER
         return doc
-    doc["connected"] = True
     try:
         doc["runtime"] = receiver.picker_status()
         doc["picker_present"] = True
+        doc["connected"] = True
     except Exception as e:  # noqa: BLE001
         doc["reason"] = str(e)
     try:
         fleet = receiver.read_t2()
     except Exception as exc:  # noqa: BLE001
-        doc.update(reason=str(exc), runtime=None, picker_present=False,
-                   fleet_readable=False)
+        doc["reason"] = str(exc)
         return doc
     doc["fleet_readable"] = bool(fleet.get("ok"))
+    doc["connected"] = doc["connected"] or doc["fleet_readable"]
     cand = fleet.get("candidates", []) if fleet.get("ok") else []
     if not fleet.get("ok"):
         doc["reason"] = fleet.get("reason") or fleet.get("error") or "receiver fleet unreadable"

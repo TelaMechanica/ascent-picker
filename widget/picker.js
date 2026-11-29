@@ -233,7 +233,7 @@ function renderPicker() {
     + `across active-valid VTX cells with ±10 µs boundary hysteresis. Manual SELECT and RC use the same receiver engine. Apply config to activate saved changes.</p>`
     + rcModeSwitch
     + kvControl('Receiver RC channel', rcChannelSelect)
-    + kvControl('Stable hold (ms)', `<input class="text-input" id="pickerHold" type="number" min="0" max="5000" style="width:6em" value="${Math.round((bind.hold_stable_s ?? 0.12) * 1000)}">`)
+    + kvControl('Stable hold (ms)', `<input class="text-input" id="pickerHold" type="number" min="0" max="5000" value="${Math.round((bind.hold_stable_s ?? 0.12) * 1000)}">`)
     + kvControl('Advisory cooldown (s)', `<input class="text-input" id="pickerCooldown" type="number" min="0" max="300" step="1" value="${cfg.cooldown_s ?? 0}">`)
     + `<p class="muted">Advisory countdown only; it does not block or delay RC or manual SELECT. Zero hides it.</p>`
     + (bmode === 'carousel' ? notice('Saved button mode requires conversion to Switch mode before applying.', 'warn') : '')
@@ -316,7 +316,7 @@ function pickerDiscoveryPanel(disc) {
   if (disc == null) return panel('CONNECTED VTX', '<div class="empty">CHECKING RECEIVER…</div>');
   if (!disc.connected)
     return panel('CONNECTED VTX',
-      `<p class="muted">Connect a receiver over USB and enroll Service Mode in Ascent Control to discover the VTXs it is bound to.</p>`
+      `<p class="muted">${disc.receiver_configured ? 'The configured receiver did not answer.' : 'Connect a receiver over USB to discover its bound VTXs.'}</p>`
       + (disc.reason ? notice(safeErr(disc.reason)) : '')
       + `<div class="toolbar">${rescan}</div>`);
   if (disc.fleet_readable === false)
@@ -351,18 +351,14 @@ function pickerBarCanvas(d) {
   const cells = d.cells || [], theme = layout.theme || 'dark';
   const peer = d.selected_target;
   const n = layout.cells || cells.length || 3;
-  const base = theme === 'light' ? 'background:var(--paper);color:var(--carbon)' : 'background:var(--carbon);color:var(--paper)';
-  const inv = theme === 'light' ? 'background:var(--carbon);color:var(--paper)' : 'background:var(--paper);color:var(--carbon)';
   let inner = '';
   for (let i = 0; i < n; i++) {
     const c = cells[i] || {};
     const on = c.bb_id && peer && c.bb_id === peer;
     const label = c.nickname || (c.bb_id || '—');
-    inner += `<div class="canvas-label" style="flex:1 1 0;min-width:0;display:flex;align-items:center;`
-      + `justify-content:center;border:1px solid var(--line-strong);${on ? inv : base};`
-      + `letter-spacing:.02em;overflow:hidden;white-space:nowrap;padding:0 2px">${esc(label)}</div>`;
+    inner += `<div class="canvas-label${on ? ' selected' : ''}">${esc(label)}</div>`;
   }
-  return `<div id="pickerCanvas"><div id="pickerBar">${inner}</div></div>`;
+  return `<div id="pickerCanvas"><div id="pickerBar" class="${theme === 'light' ? 'light' : ''}">${inner}</div></div>`;
 }
 
 /* ---- config mutation + actions ---- */
