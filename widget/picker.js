@@ -1,0 +1,502 @@
+/* Standalone ASCENT Picker widget.
+ *
+ * Ported from the Ascent Control desktop Picker page (app.js renderPicker and
+ * friends), made self-contained: the shared UI helpers are inlined, the pure
+ * result-presentation module (picker_status.js) is reused verbatim, and every
+ * desktop-nav affordance (open Widget Manager / Widget Layout) is dropped or
+ * replaced with a plain note. All fetches go to this widget's loopback server.
+ *
+ * The config surface works offline. Operations that need a connected receiver
+ * (SELECT, APPLY, discovery, runtime) are reported honestly as unavailable when
+ * no receiver is wired, rather than inventing device state. */
+'use strict';
+
+/* ---- inlined shared helpers (mirrors app.js) ---- */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const t = v => v;                       // no i18n catalog in the standalone widget
+const translateMarkup = html => html;
+const safeErr = v => {
+  const x = String(v ?? '').replace(/[A-Za-z]:\\[^:\r\n]+/g, '<local-path>')
+                           .replace(/\\\\[^:\r\n]+/g, '<network-path>');
+  if (/failed to fetch/i.test(x)) return 'LOCAL WIDGET REQUEST FAILED';
+  return x.slice(0, 240);
+};
+function panel(title, body) {
+  return `<div class="panel"><div class="panel-title">${esc(t(title))}</div>`
+       + `<div class="panel-body">${translateMarkup(body)}</div></div>`;
+}
+function notice(text, cls = '') { return `<div class="notice ${cls}">${esc(t(text))}</div>`; }
+function noticeHtml(html, cls = '') { return `<div class="notice ${cls}">${html}</div>`; }
+const val = (text, cls = '') => ({ __kv: 'styled', text, cls });
+function valText(v, cls) {
+  if (v && v.__kv === 'styled') return `<span class="${esc(v.cls || '')}">${esc(t(v.text ?? '—'))}</span>`;
+  return `<span class="${esc(cls || '')}">${esc(t(v ?? '—'))}</span>`;
+}
+function kv(k, v, mono = true) {
+  const tag = mono ? 'code' : 'span';
+  const inner = (v && v.__kv === 'styled')
+    ? `<${tag} class="${esc(v.cls)}">${esc(t(v.text ?? '—'))}</${tag}>`
+    : `<${tag}>${esc(t(v ?? '—'))}</${tag}>`;
+  return `<div class="kv"><span>${esc(t(k))}</span>${inner}</div>`;
+}
+function kvControl(k, html) {
+  return `<div class="kv"><span>${esc(k)}</span><span class="kv-control">${html}</span></div>`;
+}
+
+/* ---- widget state ---- */
+const state = {
+  view: 'picker',
+  picker: null, pickerLoading: false,
+  pickerDiscover: null, pickerDiscoverLoading: false,
+  pickerProjection: null, pickerProjectionLoading: false,
+  pickerSelecting: false, pickerSaving: false,
+  pickerSelectMsg: null, pickerSelectRequest: null,
+};
+
+// No device/connection switching in the standalone widget, so the result context
+// (used by the desktop to discard results after the selected device changes) is
+// a constant: results always belong to this one widget instance.
+function pickerResultContext() { return 'standalone'; }
+
+async function fetchJson(url, allowError = false, timeoutMs = 0) {
+  const controller = timeoutMs > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const r = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    const j = await r.json();
+    if (!r.ok && !allowError) throw new Error((j && (j.message || j.error)) || 'request failed');
+    return j;
+  } finally { if (timer) clearTimeout(timer); }
+}
+
+function pickerOutcomeMessage(j, who) {
+  return globalThis.AscentPickerStatus.outcomeMessage(j, who, safeErr);
+}
+
+/* ---- rendering ---- */
+function render() { renderPicker(); }
+
+function showContent(html) {
+  $('#status').hidden = true;
+  const c = $('#content');
+  c.hidden = false;
+  c.innerHTML = html;
+}
+
+function renderPicker() {
+  const d = state.picker;
+  if (d === null && !state.pickerLoading) {
+    state.pickerLoading = true;
+    const context = pickerResultContext();
+    fetchJson('/api/picker?host=1', true, 6000).then(host => {
+      if (context !== pickerResultContext()) return;
+      state.picker = host;
+      render();
+      return fetchJson('/api/picker', true, 12000).then(receiver => {
+        if (context !== pickerResultContext()) return;
+        state.picker = receiver && receiver.error
+          ? { ...host, runtime_reason: receiver.message || receiver.error }
+          : receiver;
+      }).catch(() => {
+        if (context === pickerResultContext())
+          state.picker = { ...host, runtime_reason: 'Receiver Picker state did not respond.' };
+      });
+    }).catch(() => {
+      if (context === pickerResultContext())
+        state.picker = { error: 'Picker could not read the local configuration.' };
+    }).finally(() => {
+      state.pickerLoading = false;
+      render();
+    });
+  }
+  if (state.pickerDiscover == null && !state.pickerDiscoverLoading) {
+    state.pickerDiscoverLoading = true;
+    const context = pickerResultContext();
+    fetch('/api/picker/discover').then(r => r.json())
+      .then(j => { if (context === pickerResultContext()) state.pickerDiscover = j; })
+      .catch(() => { if (context === pickerResultContext()) state.pickerDiscover = { connected: false, reason: 'The backend did not answer.' }; })
+      .then(() => { state.pickerDiscoverLoading = false; render(); });
+  }
+  if (state.pickerProjection == null && !state.pickerProjectionLoading) {
+    state.pickerProjectionLoading = true;
+    const context = pickerResultContext();
+    fetch('/api/picker/projection').then(r => r.json())
+      .then(j => { if (context === pickerResultContext()) state.pickerProjection = j; })
+      .catch(() => { if (context === pickerResultContext()) state.pickerProjection = { enabled: false, active_valid_count: 0, cells: [], centers: [], reason: 'The backend did not answer.', receiver: { connected: false } }; })
+      .then(() => { state.pickerProjectionLoading = false; render(); });
+  }
+
+  let out = '';
+  if (!d) { $('#status').hidden = false; $('#status').textContent = 'Loading Picker…'; $('#content').hidden = true; return; }
+  if (d.error) { showContent(notice(d.error, 'error')); return; }
+
+  const cfg = d.config || {}, layout = cfg.layout || {}, ack = !!d.acknowledged;
+  const opts = d.fleet_options || [], cells = d.cells || [];
+  const gate = d.switch_gate || {};
+  const gateBusy = !!(state.pickerSelecting || gate.in_flight || (d.runtime && d.runtime.busy));
+  const proj = state.pickerProjection;
+  const projectionKnown = !!(proj && proj.receiver && proj.receiver.connected === true && typeof proj.enabled === 'boolean');
+  const pickerDisabled = !d.runtime || !d.runtime.enabled || !!d.runtime.faulted || !projectionKnown || proj.enabled === false;
+  const cellCountMismatch = globalThis.AscentPickerStatus.cellCountMismatch(proj, d.runtime);
+  const selectBlocked = gateBusy || pickerDisabled || cellCountMismatch || !!state.pickerSaving;
+
+  out += panel('PICKER',
+    `<p class="muted">Choose which aircraft VTX the goggles follow. Switching is a `
+    + `deliberate release of the active video link — a pilot action under your responsibility.</p>`
+    + `<label class="switch-row"><span>I understand switching VTX releases the current `
+    + `video link, and accept responsibility</span>`
+    + `<input type="checkbox" id="pickerAck"${ack ? ' checked' : ''}><i></i></label>`
+    + `<p class="muted">Before a drone can be picked — it must be enrolled under MANAGE FLEET `
+    + `in Ascent Control and be in the connected receiver’s fleet (bound to this VRX). An aircraft `
+    + `that is not in this receiver’s fleet will not appear here and cannot be selected.</p>`);
+
+  if (!ack) {
+    out += '<p class="muted">Accept the acknowledgement to configure the Picker.</p>';
+    showContent(out); bindPicker(); return;
+  }
+
+  out += pickerRcSourcePanel(d.rc_source);
+  out += '<p class="muted">Picker switching uses VRX-local RC/PWM. Host HID does not switch Picker.</p>';
+  out += pickerDiscoveryPanel(state.pickerDiscover);
+  out += '<p class="muted">The RC table below describes saved configuration on this computer. It takes effect on the receiver only after Apply succeeds.</p>';
+  out += pickerActivationPanel(proj);
+  out += kv('Receiver active cells', d.runtime ? val(String(d.runtime.active), cellCountMismatch ? 'warnc' : '') : val('unknown', 'muted'), false);
+  out += `<div class="toolbar"><button class="secondary" id="pickerApplyRuntime"`
+    + `${(state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
+  if (state.pickerSaving) out += '<p class="muted">Saving configuration on this computer… Receiver Apply waits for this save.</p>';
+  if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
+  if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
+
+  if (!opts.length && !(state.pickerDiscover && (state.pickerDiscover.candidates || []).length))
+    out += '<p class="muted">No VTXs yet — add a synthetic fleet file, or name bound VTXs on MANAGE FLEET in Ascent Control.</p>';
+
+  const styles = d.icon_styles || [], tokens = d.icon_tokens || [], iconStyle = layout.icon_style || 'vector';
+  const discCand = (state.pickerDiscover && state.pickerDiscover.candidates) || [];
+  const optBbs = new Set(opts.map(o => o.bb_id));
+  const cellOpts = opts.concat(
+    discCand.filter(c => !optBbs.has(c.bb_id)).map(c => ({ bb_id: c.bb_id, nickname: c.nickname || c.bb_id })));
+  const cellOptBbs = new Set(cellOpts.map(o => o.bb_id));
+  let rows = '';
+  for (const c of cells) {
+    const theseOpts = (c.bb_id && !cellOptBbs.has(c.bb_id))
+      ? cellOpts.concat([{ bb_id: c.bb_id, nickname: c.bb_id }]) : cellOpts;
+    const sel = `<select class="text-input" data-cell="${c.slot}"><option value="">(empty)</option>`
+      + theseOpts.map(o => `<option value="${esc(o.bb_id)}"${o.bb_id === c.bb_id ? ' selected' : ''}>${esc(o.nickname)}</option>`).join('')
+      + `</select>`;
+    const ic = c.icon || '-';
+    const iconSel = `<select class="text-input" data-cell-icon="${c.slot}">`
+      + `<option value="-"${(ic === '-' || !ic) ? ' selected' : ''}>(none)</option>`
+      + tokens.map(tok => `<option value="${esc(tok)}"${ic === tok ? ' selected' : ''}>${esc(tok.toUpperCase())}</option>`).join('')
+      + `</select>`;
+    const selBb = d.selected_target;
+    const active = (c.bb_id && selBb && c.bb_id === selBb) ? valText('SELECTED', 'good') : '';
+    const cellName = c.nickname || c.bb_id || '';
+    const go = c.bb_id ? `<button class="secondary" data-select-cell="${c.slot}" data-select-name="${esc(cellName)}"${selectBlocked ? ' disabled' : ''}>SELECT</button>` : '';
+    rows += `<tr><td>${c.slot + 1}</td><td>${sel}</td><td>${iconSel}</td><td>${active}</td><td>${go}</td></tr>`;
+  }
+  out += panel('BAR CELLS',
+    `<table><thead><tr><th>#</th><th>VTX (Fleet Management)</th><th>GLYPH</th><th></th><th></th></tr></thead>`
+    + `<tbody>${rows}</tbody></table>`
+    + ((d.hopper_refusals || []).length ? notice('A cell names a VTX this receiver cannot acquire.', 'warn') : ''));
+
+  const styleSel = `<select class="text-input" id="pickerIconStyle">`
+    + styles.map(s => `<option value="${esc(s.name)}"${s.name === iconStyle ? ' selected' : ''}>${esc(s.label)}</option>`).join('')
+    + `</select>`;
+  out += panel('GLYPH STYLE',
+    `<p class="muted">The icon art used for cell glyphs. Pick a style; assign a glyph per cell above.</p>`
+    + kvControl('Style', styleSel));
+
+  const theme = layout.theme || 'dark';
+  const tbtn = (v, l) => `<button class="${theme === v ? 'action' : 'secondary'}" data-theme="${v}">${l}</button>`;
+  const cellSel = `<select class="text-input" id="pickerCells">`
+    + [2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${(layout.cells || 3) === n ? ' selected' : ''}>${n} cells</option>`).join('')
+    + `</select>`;
+  out += panel('BAR PREVIEW',
+    `<p class="muted">Read-only cell preview. Placement and size are edited in Ascent Control’s Widget Layout.</p>`
+    + pickerBarCanvas(d)
+    + kv('Saved Picker visibility', layout.visible === false ? 'Hidden' : 'Shown', false)
+    + kvControl('Configured choices', cellSel)
+    + `<p class="muted">Configured choices and theme save on this computer. Use APPLY CONFIG TO RECEIVER to update them. Configured choices controls both RC choices and bar cells; reducing it removes choices from the active configuration.</p>`
+    + kvControl('Theme', `<div class="segmented">${tbtn('dark', 'DARK')}${tbtn('light', 'LIGHT')}</div>`));
+
+  const bind = cfg.binding || {}, bmode = bind.enabled && bind.mode ? bind.mode : 'off';
+  const rcModeSwitch = `<label class="switch-row"><span>Enable RC switching</span>`
+    + `<input type="checkbox" role="switch" id="pickerRcMode"${bmode === 'bands' ? ' checked' : ''}><i></i></label>`;
+  const rcChannelSelect = `<select class="text-input" id="rcChan" aria-label="Receiver RC channel">`
+    + Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}"${(bind.channel || 5) === i + 1 ? ' selected' : ''}>CH${i + 1}</option>`).join('')
+    + `</select>`;
+  out += panel('RC INPUT (OPTIONAL)',
+    `<p class="muted">The receiver reads CRSF or MAVLink RC channels from its local serial mirror. The 1000–2000 µs range is divided `
+    + `across active-valid VTX cells with ±10 µs boundary hysteresis. Manual SELECT and RC use the same receiver engine. Apply config to activate saved changes.</p>`
+    + rcModeSwitch
+    + kvControl('Receiver RC channel', rcChannelSelect)
+    + kvControl('Stable hold (ms)', `<input class="text-input" id="pickerHold" type="number" min="0" max="5000" style="width:6em" value="${Math.round((bind.hold_stable_s ?? 0.12) * 1000)}">`)
+    + kvControl('Advisory cooldown (s)', `<input class="text-input" id="pickerCooldown" type="number" min="0" max="300" step="1" value="${cfg.cooldown_s ?? 0}">`)
+    + `<p class="muted">Advisory countdown only; it does not block or delay RC or manual SELECT. Zero hides it.</p>`
+    + (bmode === 'carousel' ? notice('Saved button mode requires conversion to Switch mode before applying.', 'warn') : '')
+    + `<p class="muted">The receiver parks the VTX being left, verifies stable CONNECT under the target-only candidate list, then restores the joined VTX. An unavailable target recovers once without retrying.</p>`);
+
+  const sdisc = state.pickerDiscover;
+  const pPresent = !!d.runtime;
+  const selBb = d.selected_target;
+  const selLabel = selBb ? (d.selected_target_nickname || ((cellOpts.find(o => o.bb_id === selBb) || {}).nickname) || selBb) : null;
+  const linkedBb = sdisc && sdisc.linked_bb_id;
+  const linkedLabel = linkedBb ? (((cellOpts.find(o => o.bb_id === linkedBb) || {}).nickname) || linkedBb) : null;
+  const gateRow = gate.in_flight ? kv('Switch', val('IN PROGRESS — verifying link', 'warnc'), false) : '';
+  const currentSelectMsg = !state.pickerSelecting && (!state.pickerSelectMsg?.receiverContext || state.pickerSelectMsg.receiverContext === pickerResultContext())
+    ? globalThis.AscentPickerStatus.currentMessage(state.pickerSelectMsg, d.runtime) : null;
+  out += panel('STATUS',
+    kvControl('On-unit picker', (sdisc == null) ? valText('CHECKING…', 'muted')
+      : pPresent ? valText('RESPONDING', 'good') : valText('STATUS UNAVAILABLE', 'warnc'))
+    + (!pPresent && d.runtime_reason ? `<p class="muted">${esc(d.runtime_reason)}</p>` : '')
+    + kv('Receiver RC mode', d.runtime ? val(d.runtime.rc_enabled ? 'Switch enabled' : 'Off') : val('unknown', 'muted'), false)
+    + kv('Commanded aircraft', (d.runtime && d.runtime.commanded) ? val(d.runtime.commanded) : val('none', 'muted'), false)
+    + kv(state.pickerSelecting ? 'Last observed selected aircraft' : 'Selected aircraft', selBb ? val(selLabel) : val(!d.runtime ? 'Selection observation unavailable' : d.runtime.faulted ? 'no verified selection after failed switch' : 'none selected yet', 'muted'), false)
+    + kv('Live linked identity', linkedBb ? val(linkedLabel) : val('unavailable', 'muted'), false)
+    + gateRow
+    + (state.pickerSelecting ? `<p class="muted">Request awaiting reply. Runtime values are earlier observations; this request has no confirmed result yet.</p>` : '')
+    + (currentSelectMsg ? notice(currentSelectMsg.text, currentSelectMsg.ok ? '' : 'error') : '')
+    + `<p class="muted">"Selected aircraft" is the target verified by the receiver runtime. "Live linked identity" is an advisory receiver read and is often unavailable while following — it never overrides the selection above.</p>`
+    + ((sdisc && sdisc.connected && !pPresent) ? `<p class="muted">Selecting needs the on-unit picker on a connected receiver; config saves regardless.</p>` : ''));
+
+  showContent(out); bindPicker();
+  if (state.pickerSaving) $$('#content input, #content select, #content button').forEach(el => { el.disabled = true; });
+}
+
+/* RC source identity is receiver-owned; the desktop shows an identity panel here.
+ * Standalone it is unavailable, stated plainly. */
+function pickerRcSourcePanel(rc) {
+  rc = rc || {};
+  if (rc.available) return panel('RC SOURCE', kv('RC source', val('Receiver-owned'), false));
+  return panel('RC SOURCE',
+    `<p class="muted">RC source identity is read from the connected receiver.</p>`
+    + notice(safeErr(rc.reason || 'Connect a receiver in Ascent Control to read RC source identity.'), 'warn'));
+}
+
+function pickerActivationPanel(proj) {
+  if (proj == null) return panel('RC MAPPING & ACTIVATION', '<div class="empty">CHECKING RECEIVER…</div>');
+  const rc = proj.receiver || {};
+  if (rc.connected !== true || typeof proj.enabled !== 'boolean')
+    return panel('RC MAPPING & ACTIVATION',
+      kv('Receiver fleet validation', val('UNKNOWN', 'warnc'), false)
+      + `<p class="muted">Configured cells are retained. Receiver membership could not be validated; this does not establish that Picker is disabled or that its bar is hidden.</p>`
+      + notice(safeErr(rc.reason || proj.reason || proj.error || 'Receiver projection is unavailable. Rescan when the receiver is available.'), 'warn'));
+  const n = proj.active_valid_count || 0;
+  const head = proj.enabled
+    ? kv('Saved configuration', val(n + ' VALID VTX', 'good'), false)
+    : kv('Saved configuration', val(proj.reason || 'PICKER DISABLED — NEED AT LEAST 2 VALID VTX', 'warnc'), false);
+  let rows = '';
+  for (const c of (proj.cells || [])) {
+    const name = esc(c.nickname || c.bb_id || '');
+    if (c.valid) {
+      rows += `<tr><td>${(c.active_index ?? 0) + 1}</td><td>${name} <code>${esc(c.bb_id || '')}</code></td>`
+        + `<td>${valText('VALID', 'good')}</td><td><strong>${c.center_us} µs</strong></td>`
+        + `<td>${Number.isInteger(c.lower_us) && Number.isInteger(c.upper_us) ? esc(c.lower_us + '–' + c.upper_us + ' µs') : '—'}</td></tr>`;
+    } else {
+      rows += `<tr><td>—</td><td>${name} <code>${esc(c.bb_id || '')}</code></td>`
+        + `<td>${valText('UNAVAILABLE', 'warnc')}</td>`
+        + `<td class="muted">${esc(c.unavailable_reason || 'NOT IN THIS RECEIVER FLEET')}</td><td>—</td></tr>`;
+    }
+  }
+  const table = (proj.cells || []).length
+    ? `<table><thead><tr><th>#</th><th>VTX</th><th>ON THIS RECEIVER</th><th>EdgeTX CENTER (guide)</th><th>RC RANGE (approx.)</th></tr></thead><tbody>${rows}</tbody></table>`
+    : `<p class="muted">No VTX configured. Add aircraft to the cells below.</p>`;
+  return panel('RC MAPPING & ACTIVATION',
+    head
+    + `<p class="muted">The 1000–2000 µs RC range is divided evenly across the VALID VTX only. Centers are guides, not exact required values. A 10 µs boundary hysteresis prevents chatter. Invalid VTX get no PWM region and are never switched.</p>`
+    + table
+    + (proj.enabled ? '' : notice('Picker is DISABLED until at least 2 configured VTX are in this receiver’s fleet. SELECT and headless RC switching are refused and the goggles bar is hidden in this state.', 'warn')));
+}
+
+function pickerDiscoveryPanel(disc) {
+  const rescan = `<button class="secondary" id="pickerRescan">RESCAN</button>`;
+  if (disc == null) return panel('CONNECTED VTX', '<div class="empty">CHECKING RECEIVER…</div>');
+  if (!disc.connected)
+    return panel('CONNECTED VTX',
+      `<p class="muted">Connect a receiver over USB and enroll Service Mode in Ascent Control to discover the VTXs it is bound to.</p>`
+      + (disc.reason ? notice(safeErr(disc.reason)) : '')
+      + `<div class="toolbar">${rescan}</div>`);
+  if (disc.fleet_readable === false)
+    return panel('CONNECTED VTX',
+      `<p class="muted">The receiver is connected, but its fleet could not be read, so bound VTXs are unavailable.</p>`
+      + (disc.reason ? notice(safeErr(disc.reason), 'warn') : '')
+      + `<div class="toolbar">${rescan}</div>`);
+  const cand = disc.candidates || [];
+  const idle = !disc.link || disc.link === 'IDLE' || disc.link === 'NONE';
+  let live;
+  if (disc.linked_bb_id) live = `<p class="good">Connected now: <code>${esc(disc.linked_bb_id)}</code></p>`;
+  else if (!idle) live = `<p class="muted">A VTX is connected, but the link does not report which one. Power on just the one you want to identify; it is the live row.</p>`;
+  else live = `<p class="muted">Passive live identity is unavailable. The rows below show this receiver’s stored fleet membership.</p>`;
+  let rows = '';
+  for (const c of cand) {
+    const liveTag = c.linked ? valText('● LIVE', 'good') : '';
+    const nm = c.nickname ? esc(c.nickname) : '<span class="muted">(UNNAMED — name it in MANAGE FLEET)</span>';
+    rows += `<tr><td><code>${esc(c.bb_id)}</code> ${liveTag}</td><td>${nm}</td></tr>`;
+  }
+  const table = cand.length
+    ? `<table><thead><tr><th>VTX BB ID</th><th>NICKNAME</th></tr></thead><tbody>${rows}</tbody></table>`
+    : `<p class="muted">This receiver has no bound VTXs. Binding is a separate step; a VTX that has never been bound will not appear here.</p>`;
+  return panel('CONNECTED VTX',
+    `<p class="muted">The VTXs this receiver is bound to — power one on to see which is live. Names are managed in Ascent Control (MANAGE FLEET). A name set there appears here and makes the VTX pickable by name; an unnamed VTX is still pickable by its BB ID.</p>`
+    + live + table
+    + `<div class="toolbar">${rescan}</div>`);
+}
+
+function pickerBarCanvas(d) {
+  const layout = (d.config || {}).layout || {};
+  if (layout.visible === false) return '<p class="muted">Saved preview: Picker hidden. RC choices are unchanged. Apply config to update the receiver.</p>';
+  const cells = d.cells || [], theme = layout.theme || 'dark';
+  const peer = d.selected_target;
+  const n = layout.cells || cells.length || 3;
+  const base = theme === 'light' ? 'background:var(--paper);color:var(--carbon)' : 'background:var(--carbon);color:var(--paper)';
+  const inv = theme === 'light' ? 'background:var(--carbon);color:var(--paper)' : 'background:var(--paper);color:var(--carbon)';
+  let inner = '';
+  for (let i = 0; i < n; i++) {
+    const c = cells[i] || {};
+    const on = c.bb_id && peer && c.bb_id === peer;
+    const label = c.nickname || (c.bb_id || '—');
+    inner += `<div class="canvas-label" style="flex:1 1 0;min-width:0;display:flex;align-items:center;`
+      + `justify-content:center;border:1px solid var(--line-strong);${on ? inv : base};`
+      + `letter-spacing:.02em;overflow:hidden;white-space:nowrap;padding:0 2px">${esc(label)}</div>`;
+  }
+  return `<div id="pickerCanvas"><div id="pickerBar">${inner}</div></div>`;
+}
+
+/* ---- config mutation + actions ---- */
+function pickerCfgClone() {
+  return JSON.parse(JSON.stringify((state.picker && state.picker.config) || {}));
+}
+function pickerPost(url, body) {
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json())
+    .then(j => {
+      if (j && !j.error && j.config) { state.picker = j; state.pickerProjection = null; }
+      render(); return j;
+    });
+}
+function pickerSaveCfg(cfg) {
+  if (state.pickerSaving) return Promise.resolve(null);
+  state.pickerSaving = true;
+  if (state.picker) state.picker.config = cfg;
+  render();
+  return pickerPost('/api/picker/save', cfg).then(j => {
+    if (!j || j.error || !j.config) {
+      state.pickerSelectMsg = { ok: false, text: 'Host configuration save was not confirmed. Review saved settings before receiver Apply.' };
+      state.picker = null;
+    }
+    return j;
+  }).catch(error => {
+    state.pickerSelectMsg = { ok: false, text: 'Host configuration save response unavailable. ' + safeErr(error) };
+    state.picker = null; return null;
+  }).finally(() => { state.pickerSaving = false; render(); });
+}
+
+function bindPicker() {
+  $('#pickerApplyRuntime')?.addEventListener('click', async () => {
+    if (state.pickerSaving) return;
+    if (!confirm('Apply receiver config? RC position changes can release the current video link.')) return;
+    let r;
+    try {
+      const resp = await fetch('/api/picker/config/apply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expected_digest: (state.picker || {}).config_digest || null, target_powered: true }),
+      });
+      r = { ok: resp.ok, data: await resp.json() };
+      state.pickerSelectMsg = {
+        ok: !!(r.ok && r.data && r.data.ok),
+        text: r.ok && r.data && r.data.ok
+          ? 'Receiver config file written. Check receiver active cells and the goggles bar after runtime reload; this response does not verify the display.'
+          : (r.data && (r.data.reason || r.data.message || r.data.refusal?.message || r.data.error)) || 'Receiver config result unavailable; inspect before retrying.',
+      };
+    } catch (error) {
+      state.pickerSelectMsg = { ok: false, text: 'Receiver config response unavailable; receiver outcome is unknown. ' + safeErr(error) };
+    }
+    state.picker = null; render();
+  });
+  $('#pickerAck')?.addEventListener('change', e => pickerPost('/api/picker/ack', { acknowledged: e.target.checked }));
+  $$('select[data-cell]').forEach(el => el.addEventListener('change', () => {
+    const cfg = pickerCfgClone(); cfg.hopper = cfg.hopper || { slots: [] };
+    const s = cfg.hopper.slots || []; const i = +el.dataset.cell;
+    while (s.length <= i) s.push(null); s[i] = el.value || null; cfg.hopper.slots = s;
+    pickerSaveCfg(cfg);
+  }));
+  $('#pickerCells')?.addEventListener('change', e => {
+    const cfg = pickerCfgClone(); cfg.layout = cfg.layout || {};
+    cfg.layout.cells = +e.target.value; pickerSaveCfg(cfg);
+  });
+  $$('button[data-theme]').forEach(el => el.addEventListener('click', () => {
+    const cfg = pickerCfgClone(); cfg.layout = cfg.layout || {};
+    cfg.layout.theme = el.dataset.theme; pickerSaveCfg(cfg);
+  }));
+  $$('select[data-cell-icon]').forEach(el => el.addEventListener('change', () => {
+    const cfg = pickerCfgClone(); const slot = +el.dataset.cellIcon;
+    cfg.cell_icons = Array.isArray(cfg.cell_icons) ? cfg.cell_icons : [];
+    while (cfg.cell_icons.length <= slot) cfg.cell_icons.push('-');
+    cfg.cell_icons[slot] = el.value; pickerSaveCfg(cfg);
+  }));
+  $('#pickerIconStyle')?.addEventListener('change', e => {
+    const cfg = pickerCfgClone(); cfg.layout = cfg.layout || {};
+    cfg.layout.icon_style = e.target.value; pickerSaveCfg(cfg);
+  });
+  $('#pickerHold')?.addEventListener('change', e => {
+    const cfg = pickerCfgClone(); cfg.binding = cfg.binding || {};
+    cfg.binding.hold_stable_s = Math.max(0, Math.min(5000, +e.target.value || 0)) / 1000; pickerSaveCfg(cfg);
+  });
+  $('#pickerCooldown')?.addEventListener('change', e => {
+    const cfg = pickerCfgClone(); cfg.cooldown_s = Math.max(0, Math.min(300, +e.target.value || 0)); pickerSaveCfg(cfg);
+  });
+  $('#pickerRcMode')?.addEventListener('change', e => {
+    const cfg = pickerCfgClone(); cfg.binding = cfg.binding || {};
+    const m = e.target.checked ? 'bands' : 'off';
+    cfg.binding.mode = (m === 'off') ? null : m; cfg.binding.enabled = m !== 'off';
+    if (m === 'bands') {
+      const n = (cfg.layout && cfg.layout.cells) || 3, lo = 1000, hi = 2000, step = (hi - lo) / n;
+      cfg.binding.bands = []; for (let i = 0; i < n; i++)
+        cfg.binding.bands.push({ min: Math.round(lo + i * step), max: Math.round(lo + (i + 1) * step), slot: i });
+    }
+    pickerSaveCfg(cfg);
+  });
+  $('#rcChan')?.addEventListener('change', e => {
+    const cfg = pickerCfgClone(); cfg.binding = cfg.binding || {};
+    cfg.binding.channel = Math.max(1, Math.min(16, +e.target.value || 1)); pickerSaveCfg(cfg);
+  });
+  $$('button[data-select-cell]').forEach(el => el.addEventListener('click', async () => {
+    const slot = +el.dataset.selectCell;
+    const who = el.dataset.selectName || 'the selected VTX';
+    if (!confirm('Switch to ' + who + '?\n\nConfirm ' + who + ' is POWERED ON. '
+      + 'Switching releases the current video link and can take up to ~60 s to verify by the real link state. It will NOT be retried automatically.')) return;
+    el.disabled = true; el.textContent = 'SWITCHING… (receiver verifying link)';
+    const context = pickerResultContext(), request = {};
+    state.pickerSelectRequest = request;
+    state.pickerSelecting = true;
+    render();
+    let j = null;
+    try {
+      j = await fetch('/api/picker/select', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slot, target_powered: true }),
+      }).then(async r => { const body = await r.json(); return r.ok ? body : { ...body, ok: false, outcome: 'runtime_unavailable', effects: 'UNKNOWN' }; });
+    } catch (_) {}
+    if (state.pickerSelectRequest !== request) return;
+    state.pickerSelecting = false;
+    if (pickerResultContext() !== context) return;
+    state.pickerSelectMsg = Object.assign(pickerOutcomeMessage(j, who), { receiverContext: context, operation: j?.operation });
+    state.picker = null;
+    state.pickerDiscover = null;
+    state.pickerProjection = null;
+    render();
+  }));
+  $('#pickerRescan')?.addEventListener('click', () => { state.picker = null; state.pickerDiscover = null; state.pickerProjection = null; render(); });
+}
+
+/* ---- view theme + boot ---- */
+const viewTheme = $('#view-theme');
+viewTheme.addEventListener('change', () => {
+  if (viewTheme.value === 'day') document.documentElement.dataset.theme = 'day';
+  else delete document.documentElement.dataset.theme;
+});
+
+render();

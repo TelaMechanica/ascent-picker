@@ -1,25 +1,56 @@
 # ASCENT Picker
 
-This repository publishes the standalone source subset and host checks.
-Standalone Widget Manager releases are pending. See the receiver status below.
-Real captures, prebuilt binaries, credential files and private bootstrap are excluded.
-Run python3 -I run_host_checks.py --output <fresh-directory>.
+The Picker is a standalone ASCENT widget for choosing which aircraft VTX the
+goggles follow. It runs on the PC and serves its UI on loopback, the same way the
+Tracker widget does — its own web UI, its own loopback server, and the receiver
+runtime it configures are all maintained here. Real captures, prebuilt binaries,
+credential files and private bootstrap are excluded.
 
+## Downloads
 
-The host subset computes membership-based draft/configuration projections and
-serializes the existing native line format. It contains no stateful PWM classifier,
-transport, switch executor or second naming store. Configuration intent is not
-observed runtime state. The caller must bind membership to the selected receiver.
-Run `python3 -B -m unittest discover -s tests` with GCC available; the test bridge
-compiles native parser/geometry/validation helpers and never runs a receiver daemon
-or invokes an RF operation.
+- **SDK preview ZIP** — put this in the ASCENT Control Widgets folder and choose
+  **Rescan**. It uses the public Widget SDK 0.1 declarative schema; the catalog
+  validates its metadata and text view. It does not start the monitor or deploy a
+  receiver.
+- **Standalone monitor ZIP** — extract it, then run `python host/widget_server.py`
+  and open the printed local URL. The configuration surface works offline;
+  applying a selection needs a connected receiver. The monitor uses the Python
+  standard library.
+
+See the [Picker guide](docs/picker-widget.md) for the UI, the offline/receiver
+split and the activation rule, and
+[qualification and AC+ integration](docs/qualification-and-host-integration.md)
+for scope, the honesty gate and open bench items.
+
+## Development
+
+Install the (standard-library-only) host dependencies with
+`python -m pip install -r host/requirements.txt`. Then:
+
+```sh
+python -B -m unittest discover -s tests      # host, projection and server contracts (GCC required)
+python -I run_host_checks.py --output <fresh-directory>   # 5 native ASan/UBSan suites
+python -I tools/check_tree.py                # source privacy
+node --check widget/picker.js                # widget UI syntax
+```
+
+The projection test compiles the native parser/geometry/validation helpers and
+compares them against the host twin; it never runs a receiver daemon or an RF
+operation. All checks use synthetic data and qualify no hardware.
+
+Build the catalog package with `python tools/build_sdk_preview.py picker-sdk-preview.zip`.
+Build the standalone bundle (deterministic) with
+`python tools/build_picker_widget.py picker-standalone.zip`
+(add `--source-tree` to build from the working tree before committing).
 
 ## Receiver status
 
 | Receiver | Implementation and package status |
 | --- | --- |
-| Classic VRX | The repository includes Classic-specific pair release and explicit peer selection. The integrated AC+ 0.43.61 build showed stable direct HDMI switching across three tested positions and receiver-side RC switching on a Classic bench. The Classic owner build is below. The standalone Classic Widget Manager package and lifecycle validation are pending. |
 | VRX MAX | The standalone build and archive recipe is below. On-device qualification of the standalone archive and its Widget Manager lifecycle is pending. |
+| Classic VRX | The repository includes the Classic-specific pair release and explicit peer selection path and build/package recipes. Standalone Classic Widget Manager packaging and lifecycle validation are pending. |
+
+Receiver binaries are hash-pinned and are not committed.
 
 ### MAX receiver build
 
@@ -42,33 +73,8 @@ exact libc for that profile. Supply that libc from your own authorized copy.
 
 ```sh
 python3 receiver/build-classic.py --libc /path/to/libc-2.25.so --output /tmp/picker-classic-owner
+python3 receiver/package-classic.py /tmp/picker-classic-owner /tmp/picker-classic.zip
 ```
 
 The build produces `ascent_picker_rt` and a digest receipt. Use the Classic
 recipe only for the specified profile. The MAX archive is for VRX MAX.
-
-Package a build matching the reviewed Classic owner with:
-
-```sh
-python3 receiver/package-classic.py /tmp/picker-classic-owner /tmp/picker-classic.zip
-```
-
-The owner archive depends on Classic native payload revision 16 for the
-launcher, display and RC support. This archive is a native integration
-candidate. Widget Manager admission and Classic install, update and rollback
-validation are pending.
-
-### Combined host and receiver qualification bundle
-
-Use the reviewed Picker-only Classic installer ZIP, the rebuilt revision 16
-Classic owner archive, and the reviewed MAX variant as inputs:
-
-```sh
-python3 receiver/package-bundle.py classic.zip classic-owner.zip max.zip picker-bench.zip
-```
-
-The recipe checks the three input digests. It retains the Picker-only Classic
-launcher and display files, replaces the owner, and regenerates both Classic
-file inventories for that change. The result is an offline candidate with a
-new digest. AC+ admission and the combined Classic support set require bench
-qualification before receiver deployment.

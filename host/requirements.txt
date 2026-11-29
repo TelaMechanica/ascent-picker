@@ -1,0 +1,4 @@
+# The standalone ASCENT Picker host uses the Python standard library only.
+# The widget server and the vendored Picker backend import no third-party
+# packages, so there is nothing to pin here. This file exists so CI can run
+# `pip install -r host/requirements.txt` unconditionally, as the Tracker widget does.

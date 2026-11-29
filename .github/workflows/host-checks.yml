@@ -1,0 +1,42 @@
+name: Picker host checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TelaMechanica/ascent-control
+          ref: b960ac5725fc36c2ff57fedc36aa541ba5d1e201
+          path: public-sdk
+          persist-credentials: false
+      - name: Install pinned Picker host dependencies
+        run: python3 -m pip install -r host/requirements.txt
+      - name: Source privacy check
+        run: python3 -I tools/check_tree.py
+      - name: Exercise Picker host contracts
+        run: |
+          python3 -B -m unittest discover -s tests
+          node --check widget/picker.js
+          node --check widget/picker_status.js
+      - name: Native runtime sanitizer suites
+        run: python3 -I run_host_checks.py --output "$RUNNER_TEMP/picker-host-checks"
+      - name: Verify deterministic archives and public SDK preview
+        run: |
+          out=$(mktemp -d)
+          python3 tools/build_sdk_preview.py "$out/sdk.zip"
+          python3 tools/build_sdk_preview.py "$out/sdk-repeat.zip"
+          cmp "$out/sdk.zip" "$out/sdk-repeat.zip"
+          python3 public-sdk/tools/widget_sdk.py validate "$out/sdk.zip"
+          mkdir "$out/catalog"
+          cp "$out/sdk.zip" "$out/catalog/"
+          python3 public-sdk/tools/widget_sdk.py catalog "$out/catalog"
+          python3 tools/build_picker_widget.py "$out/standalone.zip"
+          python3 tools/build_picker_widget.py "$out/standalone-repeat.zip"
+          cmp "$out/standalone.zip" "$out/standalone-repeat.zip"
+          python3 public-sdk/tools/privacy_review.py --root "$out"
