@@ -148,6 +148,23 @@ class ReceiverGating(PickerHostBase):
         self.assertEqual(picker_app.claim_start({}, None)["outcome"], "receiver_required")
         self.assertEqual(picker_app.update_enroll_start({}, None)["outcome"], "receiver_required")
 
+    def test_discover_keeps_runtime_when_fleet_is_unavailable(self):
+        class UnreadableFleet(FakeReceiver):
+            def read_t2(self):
+                raise OSError("fleet did not answer")
+
+        result = picker_app.discover(UnreadableFleet([]))
+        self.assertTrue(result["connected"])
+        self.assertTrue(result["picker_present"])
+        self.assertTrue(result["runtime"]["enabled"])
+        self.assertFalse(result["fleet_readable"])
+
+        result = picker_app.discover(UnreadableFleet([], running=False))
+        self.assertTrue(result["receiver_configured"])
+        self.assertFalse(result["connected"])
+        self.assertFalse(result["picker_present"])
+        self.assertFalse(result["fleet_readable"])
+
     def test_rc_control_is_device_owned(self):
         self.assertEqual(picker_app.rc_control({}, None)["code"], "DEVICE_OWNED")
 

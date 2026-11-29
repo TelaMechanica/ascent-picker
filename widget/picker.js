@@ -153,6 +153,7 @@ function renderPicker() {
     + `in Ascent Control and be in the connected receiver’s fleet (bound to this VRX). An aircraft `
     + `that is not in this receiver’s fleet will not appear here and cannot be selected.</p>`);
 
+  out += pickerDiscoveryPanel(state.pickerDiscover);
   if (!ack) {
     out += '<p class="muted">Accept the acknowledgement to configure the Picker.</p>';
     showContent(out); bindPicker(); return;
@@ -160,7 +161,6 @@ function renderPicker() {
 
   out += pickerRcSourcePanel(d.rc_source);
   out += '<p class="muted">Picker switching uses VRX-local RC/PWM. Host HID does not switch Picker.</p>';
-  out += pickerDiscoveryPanel(state.pickerDiscover);
   out += '<p class="muted">The RC table below describes saved configuration on this computer. It takes effect on the receiver only after Apply succeeds.</p>';
   out += pickerActivationPanel(proj);
   out += kv('Receiver active cells', d.runtime ? val(String(d.runtime.active), cellCountMismatch ? 'warnc' : '') : val('unknown', 'muted'), false);
