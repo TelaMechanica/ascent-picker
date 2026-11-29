@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCENT Picker</title>
+<link rel="stylesheet" href="/picker.css">
+<main>
+  <header>
+    <h1>ASCENT Picker</h1>
+    <label for="view-theme">View theme</label>
+    <select id="view-theme">
+      <option value="night">Night</option>
+      <option value="day">Day</option>
+    </select>
+  </header>
+  <p id="status" role="status">Loading Picker…</p>
+  <div id="content" hidden></div>
+</main>
+<script src="/picker_status.js"></script>
+<script src="/picker.js" defer></script>
+</html>
