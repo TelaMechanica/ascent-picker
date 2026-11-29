@@ -1,10 +1,18 @@
 # ASCENT Picker
 
-The Picker is a standalone ASCENT widget for choosing which aircraft VTX the
-goggles follow. It runs on the PC and serves its UI on loopback, the same way the
-Tracker widget does — its own web UI, its own loopback server, and the receiver
-runtime it configures are all maintained here. Real captures, prebuilt binaries,
-credential files and private bootstrap are excluded.
+## What it does
+
+The Picker is a standalone ASCENT widget for choosing which aircraft VTX the goggles
+follow — the on-goggles selection bar and the logic behind it. From its own UI you lay
+out the bar's **cells**, assign each to a VTX from your fleet (by BbId) with a
+**glyph**, set the **RC channel** that switches between them in flight, see the
+**activation projection** (which cells are valid on the connected receiver), preview
+the bar, **apply** the configuration to the receiver, and make a deliberate **SELECT**.
+
+It runs on its own, like the Tracker widget — its own web UI, its own loopback server,
+and the receiver runtime it configures, all maintained here. The configuration surface
+works offline; applying a selection needs a connected receiver. Real captures, prebuilt
+binaries, credential files and private bootstrap are excluded.
 
 ## Downloads
 
