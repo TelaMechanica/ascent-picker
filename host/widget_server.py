@@ -3,8 +3,13 @@
 Self-contained like the Tracker widget: it serves the Picker web assets and the
 Picker API from one loopback server, with the same cross-origin guards, a
 single-flight lock on state-changing requests, a strict CSP, and the URL printed
-on start. The config surface works fully offline; operations that need a
-connected receiver are gated honestly (no receiver is wired in this edition).
+on start. The config surface works fully offline.
+
+Operations that need a connected receiver run through a ``Receiver`` adapter.
+With ``--receiver <ip>`` (and the managed Service Mode ``--ssh-key``) a real
+adapter reaches that one receiver over SSH; with none given the page still loads
+and every receiver-dependent operation gates honestly (RECEIVER_REQUIRED) rather
+than inventing device state.
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,6 +35,7 @@ ASSETS = {
 }
 
 import picker_app  # noqa: E402 - after sys.path is set
+import picker_receiver  # noqa: E402 - after sys.path is set
 
 # GET routes -> (callable taking the receiver). Pure reads; no single-flight lock.
 GET_ROUTES = {
@@ -50,6 +56,7 @@ POST_ROUTES = {
     "/api/picker/ack": picker_app.ack,
     "/api/picker/select": picker_app.select,
     "/api/picker/config/apply": picker_app.config_apply,
+    "/api/picker/deploy": picker_app.deploy,
     "/api/picker/rc": picker_app.rc_control,
     "/api/widgets/picker/receiver-fleet/preview": picker_app.receiver_fleet_preview,
     "/api/widgets/picker/receiver-fleet/apply": picker_app.receiver_fleet_apply,
@@ -164,6 +171,18 @@ def main():
                              "(default: a per-user application-data folder)")
     parser.add_argument("--parent-pipe", action="store_true",
                         help="Stop serving when the parent closes stdin")
+    parser.add_argument("--receiver",
+                        help="Receiver IP/host reached over SSH (Service Mode). "
+                             "Omit to run the offline config surface with every "
+                             "receiver operation gated honestly.")
+    parser.add_argument("--ssh-user", default="root")
+    parser.add_argument("--ssh-port", type=int, default=22)
+    parser.add_argument("--ssh-key",
+                        help="Managed Ed25519 private key for Service Mode SSH")
+    parser.add_argument("--ssh", default="ssh")
+    parser.add_argument("--scp", default="scp")
+    parser.add_argument("--device-id",
+                        help="Opaque identity of the configured receiver (optional)")
     args = parser.parse_args()
 
     # Pin the host config root. local_settings.config_root() reads LOCALAPPDATA.
@@ -175,9 +194,12 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", args.port), PickerHandler) as server:
         server.lock = Lock()
         server.daemon_threads = False
-        # No receiver is wired into the standalone edition; receiver-dependent
-        # operations gate honestly. An embedder may set server.receiver later.
-        server.receiver = None
+        # A configured receiver is reached over SSH (managed Service Mode key).
+        # With none given, server.receiver is None and every receiver-dependent
+        # operation gates honestly. An embedder may also set server.receiver.
+        server.receiver = picker_receiver.build_receiver(
+            host=args.receiver, user=args.ssh_user, port=args.ssh_port,
+            key=args.ssh_key, ssh=args.ssh, scp=args.scp, device_id=args.device_id)
         if args.parent_pipe:
             def watch_parent():
                 while sys.stdin.buffer.read(1):
