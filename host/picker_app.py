@@ -47,6 +47,7 @@ class Receiver:
     def picker_config_digest(self) -> str | None: ...
     def compare_and_swap(self, text: str, expected_digest): ...
     def request(self, target: str) -> dict: ...   # one SELECT command
+    def deploy(self, body: dict) -> dict: ...      # install the Picker runtime payload
 
 
 def _fleet_path() -> Path:
@@ -332,6 +333,29 @@ def select(body, receiver: Receiver | None = None) -> dict:
         return {"ok": False, "outcome": "runtime_unavailable", "target": target,
                 "effects": getattr(e, "effects", "UNKNOWN"),
                 "reason_code": getattr(e, "code", "PICKER_OUTCOME_UNKNOWN"),
+                "reason": str(e)}
+
+
+def deploy(body, receiver: Receiver | None = None) -> dict:
+    """POST /api/picker/deploy -- install the Picker runtime onto the receiver.
+
+    Needs a connected receiver and the hash-pinned receiver binaries staged
+    locally (built by receiver/build-max.sh, not committed). With no receiver, or
+    with the binaries absent, it reports that honestly rather than claiming a
+    deploy happened. The adapter never changes device state before failing on
+    missing binaries.
+    """
+    if receiver is None:
+        return {"ok": False, "outcome": "receiver_required", "effects": "NONE",
+                "reason": NO_RECEIVER}
+    if not hasattr(receiver, "deploy"):
+        return {"ok": False, "outcome": "unsupported", "effects": "NONE",
+                "reason": "This receiver adapter cannot deploy the Picker runtime."}
+    try:
+        return receiver.deploy(body or {})
+    except Exception as e:  # noqa: BLE001 - surfaced as a typed, honest result
+        return {"ok": False, "outcome": getattr(e, "code", "DEPLOY_FAILED"),
+                "effects": getattr(e, "effects", "UNKNOWN"),
                 "reason": str(e)}
 
 
