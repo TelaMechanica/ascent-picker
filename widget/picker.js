@@ -170,8 +170,8 @@ function renderPicker() {
   if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
   if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
 
-  if (!opts.length && !(state.pickerDiscover && (state.pickerDiscover.candidates || []).length))
-    out += '<p class="muted">No VTXs yet — add a synthetic fleet file, or name bound VTXs on MANAGE FLEET in Ascent Control.</p>';
+  if (state.pickerDiscover?.fleet_readable && !opts.length && !state.pickerDiscover.candidates?.length)
+    out += '<p class="muted">No bound VTXs were found. Check Manage Fleet in Ascent Control.</p>';
 
   const styles = d.icon_styles || [], tokens = d.icon_tokens || [], iconStyle = layout.icon_style || 'vector';
   const discCand = (state.pickerDiscover && state.pickerDiscover.candidates) || [];
@@ -314,11 +314,15 @@ function pickerActivationPanel(proj) {
 function pickerDiscoveryPanel(disc) {
   const rescan = `<button class="secondary" id="pickerRescan">RESCAN</button>`;
   if (disc == null) return panel('CONNECTED VTX', '<div class="empty">CHECKING RECEIVER…</div>');
-  if (!disc.connected)
+  if (!disc.connected) {
+    const summary = disc.receiver_configured === true ? 'The configured receiver did not answer.'
+      : disc.receiver_configured === false ? 'Connect a receiver over USB to discover its bound VTXs.'
+      : 'Receiver status is unavailable.';
     return panel('CONNECTED VTX',
-      `<p class="muted">${disc.receiver_configured ? 'The configured receiver did not answer.' : 'Connect a receiver over USB to discover its bound VTXs.'}</p>`
-      + (disc.reason ? notice(safeErr(disc.reason)) : '')
+      `<p class="muted">${summary}</p>`
+      + (disc.receiver_configured !== false && disc.reason ? notice(safeErr(disc.reason)) : '')
       + `<div class="toolbar">${rescan}</div>`);
+  }
   if (disc.fleet_readable === false)
     return panel('CONNECTED VTX',
       `<p class="muted">The receiver is connected, but its fleet could not be read, so bound VTXs are unavailable.</p>`
