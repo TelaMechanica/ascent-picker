@@ -166,8 +166,10 @@ def managed_load(session):
             or observed.get('startup_hook_present') is not False):
         return {'ok': False, 'reason': 'PICKER_INSTALL_STATE_UNVERIFIED', 'effects': 'NONE'}
     result = install(session, max_bundle=Path.cwd() / 'verified-picker-receiver.zip')
+    runtime = result.get('runtime') or {}
+    running = runtime.get('loaded') == 1 if runtime.get('lifecycle') == 1 else runtime.get('enabled') is True
     if (result.get('ok') is True and result.get('payload_installed') is True
-            and result.get('runtime_available') is True):
+            and result.get('runtime_available') is True and running):
         return {**result, 'effects': 'LOADED'}
     return {**result, 'ok': False, 'reason': 'PICKER_LOAD_UNCONFIRMED', 'effects': 'POSSIBLE_PARTIAL'}
 
