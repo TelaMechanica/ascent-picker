@@ -11,11 +11,14 @@ and that deploy fails HONESTLY (RECEIVER_BUNDLE_NOT_INSTALLED) when the
 hash-pinned receiver binaries are not staged.
 """
 from pathlib import Path
+import hashlib
+import io
 import os
 import re
 import sys
 import tempfile
 import unittest
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -271,6 +274,25 @@ class DeployHonesty(ReceiverAdapterBase):
                 picker_deploy._install_locked(receiver, {})
         self.assertEqual(len(commands), 1)
         self.assertIn("pidof ascent_picker_rt", commands[0])
+
+    def test_standalone_reads_exact_bundle_without_desktop_modules(self):
+        import picker_deploy
+
+        inner = io.BytesIO()
+        expected = {}
+        with zipfile.ZipFile(inner, "w") as archive:
+            for name in picker_deploy.FILES:
+                content = name.encode()
+                archive.writestr("payload/" + name, content)
+                expected[name] = hashlib.sha256(content).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "fixture.zip"
+            with zipfile.ZipFile(bundle, "w") as outer:
+                outer.writestr("variants/max.zip", inner.getvalue())
+            digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+            self.assertEqual(picker_deploy.max_bundle_digests(bundle, sha256=digest), expected)
+            with self.assertRaisesRegex(ValueError, "bundle digest"):
+                picker_deploy.max_bundle_digests(bundle, sha256="0" * 64)
 
     def test_deploy_without_receiver_requires_one(self):
         out = picker_app.deploy({}, None)

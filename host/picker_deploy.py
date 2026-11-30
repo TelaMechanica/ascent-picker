@@ -3,9 +3,11 @@ from pathlib import Path
 from contextlib import contextmanager
 import base64
 import hashlib
+import io
 import json
 import shlex
 import tempfile
+import zipfile
 
 ROOT = '/usrdata/ascent/widgets/picker'
 BOOT_SCRIPT = '/etc/init.d/S99zascentpicker'
@@ -18,10 +20,20 @@ MAX_BUNDLE_NAME = 'ascent-picker-1.2.1-bundle.zip'
 
 @contextmanager
 def _max_bundle_payload(bundle, *, sha256=MAX_BUNDLE_SHA256):
-    import widget_packages
-
-    payload = widget_packages.read_pinned_receiver_payload(
-        bundle, profile='max', files=FILES, sha256=sha256)
+    # Only the exact reviewed release reaches ZIP parsing. Read its fixed
+    # member names without extracting paths from the archive.
+    limit = 2 * 1024 * 1024
+    with Path(bundle).open('rb') as source:
+        data = source.read(limit + 1)
+    if len(data) > limit or hashlib.sha256(data).hexdigest() != sha256:
+        raise ValueError('Picker bundle digest does not match the approved release.')
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as outer:
+            variant = outer.read('variants/max.zip')
+        with zipfile.ZipFile(io.BytesIO(variant)) as archive:
+            payload = {name: archive.read(f'payload/{name}') for name in FILES}
+    except (KeyError, zipfile.BadZipFile) as exc:
+        raise ValueError('Picker bundle is missing its reviewed MAX payload.') from exc
     with tempfile.TemporaryDirectory(prefix='ascent-picker-') as directory:
         paths = {name: Path(directory) / name for name in FILES}
         for name, path in paths.items():
