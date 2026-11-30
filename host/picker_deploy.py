@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 import shlex
 import tempfile
 import zipfile
@@ -16,6 +17,16 @@ FILES = ('ascent_picker_rt', 'ascent_picker_overlay', 'libascent_uart_mirror_tap
          'libascent_frame_overlay.so', 'picker-start.sh')
 MAX_BUNDLE_SHA256 = '5731ec078c88fbae460a29070f00e18f585c89728ca7b5100c18b9604097fe7a'
 MAX_BUNDLE_NAME = 'ascent-picker-1.2.1-bundle.zip'
+# MAX 1.2.1, read from the exact approved bundle above. Inventory checks can
+# still identify this receiver payload after the PC copy of the ZIP is removed.
+MAX_PAYLOAD_DIGESTS = {
+    'ascent_picker_rt': '34f764af63d5a37e5823b6bd32e8a6ed115d5ec60ad83612f7d135fbb2069f66',
+    'ascent_picker_overlay': '3ecb3a1ed94d5c510afb879be495f4c8e649fe59a80259521d0197c07d8ad6b1',
+    'libascent_uart_mirror_tap.so': '35b27ea25dc1189bedacfcf15b4193103092bec0cb66421b2e0b3c62e9b5b4b7',
+    'libascent_frame_overlay.so': 'f9cfa97a38d3a141eff20a7c8d90b5a12140bd2f8dc2d756e14a94f10241fe1b',
+    'picker-start.sh': 'fbf70405e99adfd19f5d56aa8a49ddac481de443afc8099b0b9b2636eceb646a',
+}
+
 
 
 @contextmanager
@@ -44,6 +55,100 @@ def _max_bundle_payload(bundle, *, sha256=MAX_BUNDLE_SHA256):
 def max_bundle_digests(bundle, *, sha256=MAX_BUNDLE_SHA256):
     with _max_bundle_payload(bundle, sha256=sha256) as paths:
         return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in paths.items()}
+
+
+def removal_status(session):
+    """Read Picker ownership, active mappings, and the receiver's runtime state."""
+    names = ' '.join(FILES)
+    command = rf"""set -e
+    if [ -f /tmp/fpvdata/bin/GlassesUI ] ||
+       [ -f /usrdata/ascent/native-widgets-v1/native-start.sh ]; then
+        echo PICKER_SHARED_NATIVE
+        exit 0
+    fi
+    test ! -L {ROOT}
+    if [ -e {ROOT} ]; then test "$(readlink -f {ROOT})" = {ROOT}; fi
+    for name in {names}; do
+        path={ROOT}/$name
+        test ! -L "$path"
+        if [ -f "$path" ]; then
+            digest=$(sha256sum "$path")
+            printf '%s %s\n' "$name" "${{digest%% *}}"
+        elif [ ! -e "$path" ]; then printf '%s absent\n' "$name"
+        else exit 7
+        fi
+    done
+    startup=no
+    if [ -f {BOOT_SCRIPT} ]; then startup=yes
+    elif [ -e {BOOT_SCRIPT} ] || [ -L {BOOT_SCRIPT} ]; then exit 7
+    fi
+    if [ -f /etc/init.d/S99ar8030 ]; then
+        if grep -Fq 'LD_PRELOAD={ROOT}/libascent_uart_mirror_tap.so' /etc/init.d/S99ar8030; then startup=yes
+        else test "$?" -eq 1
+        fi
+    fi
+    command -v pidof >/dev/null
+    running=no
+    if pidof ascent_picker_rt ascent_picker_overlay >/dev/null; then running=yes
+    else test "$?" -eq 1
+    fi
+    mapped=no
+    pids=$(pidof GlassesUI ar_ldy_gnd) || test "$?" -eq 1
+    for pid in $pids; do
+        case "$pid" in *[!0-9]*) exit 7;; esac
+        if [ ! -r "/proc/$pid/maps" ]; then
+            if [ ! -d "/proc/$pid" ]; then continue; fi
+            exit 7
+        fi
+        if grep -Fq -e {ROOT}/libascent_uart_mirror_tap.so \
+                    -e {ROOT}/libascent_frame_overlay.so "/proc/$pid/maps"; then mapped=yes
+        else test "$?" -eq 1
+        fi
+    done
+    printf 'running %s\nmapped %s\nstartup %s\nPICKER_INVENTORY_COMPLETE\n' "$running" "$mapped" "$startup"
+    """
+    reply = session.transport.run(command, timeout=20)
+    lines = reply.get('stdout', '').splitlines()
+    if reply.get('exit', 0) != 0:
+        return {'ok': False, 'reason': 'PICKER_INVENTORY_UNVERIFIED'}
+    if lines == ['PICKER_SHARED_NATIVE']:
+        return {'ok': True, 'profile': 'shared-native', 'reason': 'PICKER_SHARED_RUNTIME'}
+    if len(lines) != len(FILES) + 4 or lines[-1] != 'PICKER_INVENTORY_COMPLETE':
+        return {'ok': False, 'reason': 'PICKER_INVENTORY_UNVERIFIED'}
+    files = {}
+    for name, line in zip(FILES, lines):
+        field, _, value = line.partition(' ')
+        if field != name or not re.fullmatch('absent|[0-9a-f]{64}', value):
+            return {'ok': False, 'reason': 'PICKER_INVENTORY_UNVERIFIED'}
+        files[name] = value
+    running, mapped, startup = lines[-4:-1]
+    if any(line not in (field + ' yes', field + ' no')
+           for field, line in zip(('running', 'mapped', 'startup'), (running, mapped, startup))):
+        return {'ok': False, 'reason': 'PICKER_INVENTORY_UNVERIFIED'}
+    approved = files == MAX_PAYLOAD_DIGESTS
+    result = {'ok': True, 'profile': 'max' if approved else None,
+              'installed_version': '1.2.1' if approved else None,
+              'files_present': any(value != 'absent' for value in files.values()),
+              'runtime_running': running == 'running yes', 'libraries_mapped': mapped == 'mapped yes',
+              'startup_hook_present': startup == 'startup yes'}
+    if result['libraries_mapped']:
+        result['reason'] = 'PICKER_LIBRARIES_IN_USE'
+    elif not approved:
+        result['reason'] = ('PICKER_PAYLOAD_UNVERIFIED' if result['files_present'] or result['startup_hook_present']
+                            else 'PICKER_PAYLOAD_ABSENT')
+    elif result['runtime_running']:
+        import caddx_picker_runtime
+
+        try:
+            owner = caddx_picker_runtime.request(session)['runtime']
+        except caddx_picker_runtime.PickerRequestError:
+            result['reason'] = 'PICKER_OWNER_UNVERIFIED'
+        else:
+            result['quiesced'] = owner.get('lifecycle') == 1 and owner.get('loaded') == 0 and not (
+                owner.get('busy') or owner.get('faulted'))
+            if not result['quiesced']:
+                result['reason'] = 'PICKER_OWNER_NOT_QUIESCED'
+    return result
 
 
 def config_command(text: str, expected_digest: str | None) -> str:

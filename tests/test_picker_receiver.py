@@ -313,6 +313,32 @@ class DeployHonesty(ReceiverAdapterBase):
             with self.assertRaisesRegex(ValueError, "bundle digest"):
                 picker_deploy.max_bundle_digests(bundle, sha256="0" * 64)
 
+    def test_picker_removal_status_reports_approved_files_and_attached_libraries(self):
+        import picker_deploy
+
+        commands = []
+        def run(command, timeout):
+            commands.append(command)
+            lines = [name + " " + picker_deploy.MAX_PAYLOAD_DIGESTS[name] for name in picker_deploy.FILES]
+            lines += ["running yes", "mapped yes", "startup yes", "PICKER_INVENTORY_COMPLETE"]
+            return {"stdout": "\n".join(lines), "exit": 0}
+
+        receiver = picker_receiver.ConfiguredReceiver(SimpleNamespace(run=run))
+        status = picker_app.removal_status(receiver)
+        self.assertEqual(status["installed_version"], "1.2.1")
+        self.assertTrue(status["startup_hook_present"])
+        self.assertTrue(status["libraries_mapped"])
+        self.assertEqual(status["reason"], "PICKER_LIBRARIES_IN_USE")
+        self.assertEqual(len(commands), 1)
+        self.assertNotIn("kill ", commands[0])
+        self.assertNotIn("rm ", commands[0])
+        self.assertFalse(picker_app.removal_status(None)["ok"])
+
+    def test_picker_removal_status_reports_shared_native_runtime(self):
+        transport = SimpleNamespace(run=lambda *args, **kwargs: {"stdout": "PICKER_SHARED_NATIVE", "exit": 0})
+        receiver = picker_receiver.ConfiguredReceiver(transport)
+        self.assertEqual(picker_app.removal_status(receiver)["reason"], "PICKER_SHARED_RUNTIME")
+
     def test_deploy_without_receiver_requires_one(self):
         out = picker_app.deploy({}, None)
         self.assertFalse(out["ok"])
