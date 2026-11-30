@@ -144,11 +144,136 @@ def removal_status(session):
         except caddx_picker_runtime.PickerRequestError:
             result['reason'] = 'PICKER_OWNER_UNVERIFIED'
         else:
-            result['quiesced'] = owner.get('lifecycle') == 1 and owner.get('loaded') == 0 and not (
-                owner.get('busy') or owner.get('faulted'))
-            if not result['quiesced']:
-                result['reason'] = 'PICKER_OWNER_NOT_QUIESCED'
+            if owner.get('busy'):
+                result['reason'] = 'PICKER_OWNER_BUSY'
+            elif owner.get('faulted'):
+                result['reason'] = 'PICKER_OWNER_FAULTED'
+            elif owner.get('lifecycle') != 1:
+                result['reason'] = 'PICKER_OWNER_UNVERIFIED'
+            else:
+                result['quiesced'] = owner.get('loaded') == 0
+                if not result['quiesced']:
+                    result['reason'] = 'PICKER_OWNER_NOT_QUIESCED'
     return result
+
+
+def unload(session):
+    """Remove a reviewed independent MAX installation when its libraries are detached."""
+    observed = removal_status(session)
+    if observed.get('reason') not in (None, 'PICKER_OWNER_NOT_QUIESCED'):
+        return {**observed, 'ok': False, 'effects': 'NONE'}
+    if observed.get('installed_version') != '1.2.1':
+        return {'ok': False, 'reason': 'PICKER_PAYLOAD_UNVERIFIED', 'effects': 'NONE'}
+    lock = ROOT + '/.install-lock'
+    reply = session.transport.run(
+        f'set -e; test ! -L {ROOT}; test "$(readlink -f {ROOT})" = {ROOT}; '
+        f'mkdir {lock}; echo PICKER_UNLOAD_LOCKED', timeout=12)
+    if reply.get('exit', 0) != 0 or reply.get('stdout', '').strip() != 'PICKER_UNLOAD_LOCKED':
+        return {'ok': False, 'reason': 'PICKER_RECEIVER_LOCK_HELD', 'effects': 'NONE'}
+    try:
+        observed = removal_status(session)
+        if (observed.get('installed_version') != '1.2.1' or
+                observed.get('reason') not in (None, 'PICKER_OWNER_NOT_QUIESCED')):
+            return {**observed, 'ok': False, 'effects': 'NONE'}
+        probe = session.transport.run(_unload_command(probe=True), timeout=20)
+        if probe.get('exit', 0) != 0 or probe.get('stdout', '').strip() != 'PICKER_UNLOAD_READY':
+            return {'ok': False, 'reason': 'PICKER_OWNERSHIP_UNVERIFIED', 'effects': 'NONE'}
+        if observed['runtime_running']:
+            import caddx_picker_runtime
+            caddx_picker_runtime.quiesce(session)
+        result = session.transport.run(_unload_command(), timeout=35)
+        if result.get('exit', 0) != 0 or result.get('stdout', '').strip() != 'PICKER_FILES_REMOVED':
+            return {'ok': False, 'reason': 'PICKER_REMOVAL_UNCONFIRMED', 'effects': 'POSSIBLE_PARTIAL'}
+        final = removal_status(session)
+        removed = (final.get('ok') is True and final.get('files_present') is False
+                   and final.get('startup_hook_present') is False
+                   and final.get('runtime_running') is False and final.get('libraries_mapped') is False)
+        return {'ok': removed, 'reason': None if removed else 'PICKER_REMOVAL_UNCONFIRMED',
+                'effects': 'REMOVED' if removed else 'POSSIBLE_PARTIAL'}
+    finally:
+        session.transport.run(f'rmdir {lock}', timeout=12)
+
+
+def _unload_command(*, probe=False):
+    owned_settings = ('config.txt', 'ascent.manifest', '.unloaded', 'runtime.log', 'overlay.log',
+                      'glassesui.log', 'supervisor.pid', 'S99ar8030.orig')
+    allow = '|'.join((*FILES, *owned_settings))
+    checks = []
+    for name, digest in MAX_PAYLOAD_DIGESTS.items():
+        file = f'{ROOT}/{name}'
+        checks.extend((f'test -f {file}', f'test ! -L {file}',
+                       f"""test "$(sha256sum {file} | cut -d ' ' -f1)" = {digest}"""))
+    paths = ' '.join(f'{ROOT}/{name}' for name in (*FILES, *owned_settings))
+    guard = rf"""set -e
+    test ! -L {ROOT}
+    test "$(readlink -f {ROOT})" = {ROOT}
+    test ! -f /tmp/fpvdata/bin/GlassesUI
+    test ! -f /usrdata/ascent/native-widgets-v1/native-start.sh
+    {'; '.join(checks)}
+    test ! -L {BOOT_SCRIPT}
+    if [ -e {BOOT_SCRIPT} ]; then
+        test -f {BOOT_SCRIPT}
+        cmp -s {BOOT_SCRIPT} {ROOT}/picker-start.sh
+    fi
+    for entry in {ROOT}/* {ROOT}/.[!.]* {ROOT}/..?*; do
+        if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
+        case "${{entry##*/}}" in
+            {allow}) test -f "$entry"; test ! -L "$entry";;
+            .install-lock) test -d "$entry"; test ! -L "$entry";;
+            layout)
+                test -d "$entry"; test ! -L "$entry"
+                for layout in "$entry"/* "$entry"/.[!.]* "$entry"/..?*; do
+                    if [ ! -e "$layout" ] && [ ! -L "$layout" ]; then continue; fi
+                    case "${{layout##*/}}" in
+                        ascent_picker_geom|ascent_picker_size) test -f "$layout"; test ! -L "$layout";;
+                        *) exit 7;;
+                    esac
+                done;;
+            *) exit 7;;
+        esac
+    done
+    command -v pidof >/dev/null
+    pids=$(pidof GlassesUI ar_ldy_gnd) || test "$?" -eq 1
+    for pid in $pids; do
+        case "$pid" in *[!0-9]*) exit 7;; esac
+        if [ ! -r "/proc/$pid/maps" ]; then
+            if [ ! -d "/proc/$pid" ]; then continue; fi
+            exit 7
+        fi
+        if grep -Fq -e {ROOT}/libascent_uart_mirror_tap.so \
+                    -e {ROOT}/libascent_frame_overlay.so "/proc/$pid/maps"; then exit 7
+        else test "$?" -eq 1
+        fi
+    done
+    pids=$(pidof ascent_picker_rt ascent_picker_overlay) || test "$?" -eq 1
+    for pid in $pids; do
+        case "$pid" in *[!0-9]*) exit 7;; esac
+        exe=$(readlink "/proc/$pid/exe") || exit 7
+        case "$exe" in {ROOT}/ascent_picker_rt|{ROOT}/ascent_picker_overlay) ;; *) exit 7;; esac
+    done
+    """
+    if probe:
+        return guard + '\necho PICKER_UNLOAD_READY'
+    detach = _tap_hook_command(install=False)
+    return guard + rf"""
+    {ROOT}/picker-start.sh stop
+    rm -f {BOOT_SCRIPT}
+    if [ -f /etc/init.d/S99ar8030 ] &&
+       grep -Fq 'LD_PRELOAD={ROOT}/libascent_uart_mirror_tap.so' /etc/init.d/S99ar8030; then
+        ({detach})
+    fi
+    rm -f {paths}
+    if [ -d {ROOT}/layout ]; then
+        rm -f {ROOT}/layout/ascent_picker_geom {ROOT}/layout/ascent_picker_size
+        rmdir {ROOT}/layout
+    fi
+    for path in {paths} {BOOT_SCRIPT} {ROOT}/layout; do
+        test ! -e "$path"
+        test ! -L "$path"
+    done
+    sync
+    echo PICKER_FILES_REMOVED
+    """
 
 
 def config_command(text: str, expected_digest: str | None) -> str:

@@ -64,6 +64,12 @@ its ZIP has been removed from the PC. When Picker is running, the preflight
 requires a receiver-owned quiescence observation before considering removal.
 
 A library still mapped by GlassesUI or the Ground process is reported as in
-use. A shared native runtime is reported separately so a future Picker-only
-unload can preserve its other widgets. This is a read-only preflight. The
-standalone widget has yet to expose a removal operation.
+use. A shared native runtime is reported separately.
+
+The standalone `POST /api/picker/unload` with an empty JSON object supports a
+verified independent MAX installation with detached libraries. It obtains
+the receiver-owned quiescence reply if Picker is running, removes the exact
+Picker startup hook and payload, then verifies the result. Busy, faulted,
+shared, mapped, and unverified installations are refused. Other widgets'
+startup and shared layout files are preserved. The operation is covered by
+host fixtures and awaits receiver qualification and AC/AC+ integration.

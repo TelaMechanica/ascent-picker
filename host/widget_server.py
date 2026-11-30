@@ -58,6 +58,7 @@ POST_ROUTES = {
     "/api/picker/select": picker_app.select,
     "/api/picker/config/apply": picker_app.config_apply,
     "/api/picker/deploy": picker_app.deploy,
+    "/api/picker/unload": picker_app.unload,
     "/api/picker/rc": picker_app.rc_control,
     "/api/widgets/picker/receiver-fleet/preview": picker_app.receiver_fleet_preview,
     "/api/widgets/picker/receiver-fleet/apply": picker_app.receiver_fleet_apply,

@@ -337,6 +337,20 @@ def select(body, receiver: Receiver | None = None) -> dict:
                 "reason": str(e)}
 
 
+def unload(body, receiver: Receiver | None = None) -> dict:
+    if body != {}:
+        return {"ok": False, "reason": "PICKER_REQUEST_INVALID", "effects": "NONE"}
+    if receiver is None:
+        return {"ok": False, "reason": "PICKER_RECEIVER_REQUIRED", "effects": "NONE"}
+    if not hasattr(receiver, "unload"):
+        return {"ok": False, "reason": "PICKER_UNLOAD_UNAVAILABLE", "effects": "NONE"}
+    try:
+        return receiver.unload()
+    except (ValueError, OSError) as error:
+        return {"ok": False, "reason": getattr(error, "code", "PICKER_REMOVAL_UNCONFIRMED"),
+                "effects": "POSSIBLE_PARTIAL"}
+
+
 def removal_status(receiver: Receiver | None = None) -> dict:
     if receiver is None:
         return {"ok": False, "reason": "PICKER_RECEIVER_REQUIRED"}

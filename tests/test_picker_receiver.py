@@ -15,6 +15,7 @@ import hashlib
 import io
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -338,6 +339,84 @@ class DeployHonesty(ReceiverAdapterBase):
         transport = SimpleNamespace(run=lambda *args, **kwargs: {"stdout": "PICKER_SHARED_NATIVE", "exit": 0})
         receiver = picker_receiver.ConfiguredReceiver(transport)
         self.assertEqual(picker_app.removal_status(receiver)["reason"], "PICKER_SHARED_RUNTIME")
+
+    def test_picker_unload_requires_quiescence_and_verifies_removal(self):
+        import caddx_picker_runtime
+        import picker_deploy
+
+        events = []
+        def run(command, timeout):
+            marker = next((marker for marker in ("PICKER_UNLOAD_LOCKED", "PICKER_UNLOAD_READY",
+                                                    "PICKER_FILES_REMOVED") if "echo " + marker in command), None)
+            events.append(marker or "release lock")
+            return {"stdout": marker or "", "exit": 0}
+
+        transport = SimpleNamespace(run=run)
+        before = {"ok": True, "installed_version": "1.2.1", "runtime_running": True,
+                  "reason": "PICKER_OWNER_NOT_QUIESCED"}
+        after = {"ok": True, "files_present": False, "startup_hook_present": False,
+                 "runtime_running": False, "libraries_mapped": False}
+        receiver = picker_receiver.ConfiguredReceiver(transport)
+        with patch.object(picker_deploy, "removal_status", side_effect=[before, before, after]):
+            with patch.object(caddx_picker_runtime, "quiesce", side_effect=lambda _: events.append("quiesced")):
+                result = picker_app.unload({}, receiver)
+        self.assertTrue(result["ok"])
+        self.assertEqual(events, ["PICKER_UNLOAD_LOCKED", "PICKER_UNLOAD_READY", "quiesced",
+                                  "PICKER_FILES_REMOVED", "release lock"])
+
+    def test_picker_unload_preserves_shared_and_busy_installations(self):
+        import picker_deploy
+
+        transport = SimpleNamespace(run=lambda *_args, **_kwargs: self.fail("fixture ran a mutation command"))
+        receiver = picker_receiver.ConfiguredReceiver(transport)
+        for reason in ("PICKER_SHARED_RUNTIME", "PICKER_LIBRARIES_IN_USE", "PICKER_OWNER_BUSY", "PICKER_OWNER_FAULTED"):
+            with patch.object(picker_deploy, "removal_status", return_value={"ok": True, "reason": reason}):
+                result = picker_app.unload({}, receiver)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["reason"], reason)
+                self.assertEqual(result["effects"], "NONE")
+
+    def test_picker_unload_shell_keeps_vendor_startup_and_removes_verified_owned_files(self):
+        import picker_deploy
+
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory)
+            root = fixture / "picker"
+            root.mkdir()
+            (root / ".install-lock").mkdir()
+            (root / "config.txt").write_text("fixture config")
+            boot = fixture / "picker-boot"
+            vendor = fixture / "vendor-initialization"
+            script = b'#!/bin/sh\n[ "$1" = stop ]\n'
+            expected = {}
+            for name in picker_deploy.FILES:
+                data = script if name == "picker-start.sh" else name.encode()
+                target = root / name
+                target.write_bytes(data)
+                target.chmod(0o755)
+                expected[name] = hashlib.sha256(data).hexdigest()
+            vendor.write_text(
+                "vendor setup\n" + f"LD_PRELOAD={root}/libascent_uart_mirror_tap.so nice -n -6 /ar8030soc/ar_ldy_gnd\n"
+                + "different widget setup\n")
+            with patch.multiple(picker_deploy, ROOT=str(root), BOOT_SCRIPT=str(boot),
+                                MAX_PAYLOAD_DIGESTS=expected):
+                command = picker_deploy._unload_command().replace("/etc/init.d/S99ar8030", str(vendor))
+                command = command.replace("/etc/init.d/.ascent-picker-init.", str(fixture / ".ascent-picker-init."))
+                # The fake processes and isolated files avoid touching the running host.
+                command = "pidof() { return 1; }; " + command
+                boot.write_bytes(b"unknown startup file")
+                refused = subprocess.run(["sh", "-c", command], capture_output=True, timeout=5)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertTrue((root / "ascent_picker_rt").exists())
+                self.assertIn("LD_PRELOAD", vendor.read_text())
+                boot.write_bytes(script)
+                removed = subprocess.run(["sh", "-c", command], capture_output=True, timeout=5)
+                self.assertEqual(removed.returncode, 0, removed.stderr.decode())
+                self.assertEqual(removed.stdout.strip(), b"PICKER_FILES_REMOVED")
+                self.assertFalse(boot.exists())
+                self.assertEqual([item.name for item in root.iterdir()], [".install-lock"])
+                self.assertEqual(vendor.read_text(), "vendor setup\nnice -n -6 /ar8030soc/ar_ldy_gnd\n"
+                                                     "different widget setup\n")
 
     def test_deploy_without_receiver_requires_one(self):
         out = picker_app.deploy({}, None)
