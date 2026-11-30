@@ -43,6 +43,7 @@ GET_ROUTES = {
     "/api/picker/projection": lambda rx, _h: picker_app.projection(rx),
     "/api/picker/discover": lambda rx, _h: picker_app.discover(rx),
     "/api/picker/runtime": lambda rx, _h: picker_app.runtime_status(rx),
+    "/api/picker/removal-status": lambda rx, _h: picker_app.removal_status(rx),
     "/api/picker/rc": lambda rx, _h: picker_app.rc_status(rx),
     "/api/widgets/picker/receiver-fleet": lambda rx, _h: picker_app.receiver_fleet_read(rx),
     "/api/widgets/picker/receiver-fleet/export": lambda rx, _h: picker_app.receiver_fleet_export(rx),

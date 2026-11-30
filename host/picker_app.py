@@ -337,6 +337,17 @@ def select(body, receiver: Receiver | None = None) -> dict:
                 "reason": str(e)}
 
 
+def removal_status(receiver: Receiver | None = None) -> dict:
+    if receiver is None:
+        return {"ok": False, "reason": "PICKER_RECEIVER_REQUIRED"}
+    if not hasattr(receiver, "removal_status"):
+        return {"ok": False, "reason": "PICKER_INSTALLATION_STATUS_UNAVAILABLE"}
+    try:
+        return receiver.removal_status()
+    except (ValueError, OSError):
+        return {"ok": False, "reason": "PICKER_INVENTORY_UNVERIFIED"}
+
+
 def deploy(body, receiver: Receiver | None = None) -> dict:
     """POST /api/picker/deploy -- install the Picker runtime onto the receiver.
 

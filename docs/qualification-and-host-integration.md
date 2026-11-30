@@ -54,3 +54,16 @@ Source carries no real device identities: synthetic BB IDs are built at runtime,
 reserved sentinels are constructed rather than written as literals, and
 `tools/check_tree.py` plus the public `privacy_review.py` run in CI (the latter
 over the built archives). A clean scan is evidence, not an exhaustive review.
+
+## Receiver unload preflight
+
+The standalone local endpoint `GET /api/picker/removal-status` reads the
+installed payload, startup attachment, running Picker processes, and mapped
+Picker libraries. It recognizes the exact reviewed MAX 1.2.1 payload even if
+its ZIP has been removed from the PC. When Picker is running, the preflight
+requires a receiver-owned quiescence observation before considering removal.
+
+A library still mapped by GlassesUI or the Ground process is reported as in
+use. A shared native runtime is reported separately so a future Picker-only
+unload can preserve its other widgets. This is a read-only preflight. The
+standalone widget has yet to expose a removal operation.
