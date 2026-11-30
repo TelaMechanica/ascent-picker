@@ -340,6 +340,24 @@ class DeployHonesty(ReceiverAdapterBase):
         receiver = picker_receiver.ConfiguredReceiver(transport)
         self.assertEqual(picker_app.removal_status(receiver)["reason"], "PICKER_SHARED_RUNTIME")
 
+    def test_managed_picker_load_needs_a_clean_receiver_and_a_runtime_reply(self):
+        import picker_deploy
+
+        fixture = object()
+        clean = {"ok": True, "reason": "PICKER_PAYLOAD_ABSENT", "runtime_running": False,
+                 "libraries_mapped": False, "startup_hook_present": False}
+        with patch.object(picker_deploy, "removal_status", return_value={**clean, "runtime_running": True}):
+            with patch.object(picker_deploy, "install") as install:
+                self.assertFalse(picker_deploy.managed_load(fixture)["ok"])
+                install.assert_not_called()
+        with patch.object(picker_deploy, "removal_status", return_value=clean):
+            with patch.object(picker_deploy, "install", return_value={"ok": True, "payload_installed": True,
+                                                                        "runtime_available": False}) as install:
+                result = picker_deploy.managed_load(fixture)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["effects"], "POSSIBLE_PARTIAL")
+                self.assertEqual(install.call_args.kwargs["max_bundle"].name, "verified-picker-receiver.zip")
+
     def test_picker_unload_requires_quiescence_and_verifies_removal(self):
         import caddx_picker_runtime
         import picker_deploy

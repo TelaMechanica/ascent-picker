@@ -157,6 +157,21 @@ def removal_status(session):
     return result
 
 
+def managed_load(session):
+    """Load the approved MAX bundle staged inside an isolated provider worker."""
+    observed = removal_status(session)
+    if (observed.get('ok') is not True or observed.get('reason') != 'PICKER_PAYLOAD_ABSENT'
+            or observed.get('runtime_running') is not False
+            or observed.get('libraries_mapped') is not False
+            or observed.get('startup_hook_present') is not False):
+        return {'ok': False, 'reason': 'PICKER_INSTALL_STATE_UNVERIFIED', 'effects': 'NONE'}
+    result = install(session, max_bundle=Path.cwd() / 'verified-picker-receiver.zip')
+    if (result.get('ok') is True and result.get('payload_installed') is True
+            and result.get('runtime_available') is True):
+        return {**result, 'effects': 'LOADED'}
+    return {**result, 'ok': False, 'reason': 'PICKER_LOAD_UNCONFIRMED', 'effects': 'POSSIBLE_PARTIAL'}
+
+
 def unload(session):
     """Remove a reviewed independent MAX installation when its libraries are detached."""
     observed = removal_status(session)
