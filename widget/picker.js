@@ -11,6 +11,10 @@
  * no receiver is wired, rather than inventing device state. */
 'use strict';
 
+if(window.parent!==window){
+  document.documentElement.dataset.embedded='true';
+}
+
 /* ---- inlined shared helpers (mirrors app.js) ---- */
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
