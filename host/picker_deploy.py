@@ -163,7 +163,27 @@ starting=yes
 echo PICKER_PAYLOAD_REPLACED"""
 
 
+def _runtime_for_replacement(session):
+    """Confirm the receiver owner is quiescent before touching the supervisor."""
+    reply = session.transport.run(
+        'command -v pidof >/dev/null || exit 8; '
+        'if pidof ascent_picker_rt >/dev/null; then echo PICKER_PROCESS_RUNNING; '
+        'elif [ "$?" -eq 1 ]; then echo PICKER_PROCESS_STOPPED; fi', timeout=20)
+    probe = reply.get('stdout', '').strip()
+    if probe == 'PICKER_PROCESS_RUNNING':
+        import caddx_picker_runtime
+        owner = caddx_picker_runtime.request(session)['runtime']
+        safe = (owner.get('loaded') == 0 if owner.get('lifecycle') == 1
+                else owner.get('enabled') is False)
+        if owner.get('busy') or owner.get('faulted') or not safe:
+            raise ValueError('Picker replacement requires its receiver-owned unload/upgrade barrier; software was not stopped')
+    elif probe != 'PICKER_PROCESS_STOPPED':
+        raise ValueError('Picker process state is unknown; payload was not replaced')
+    return probe == 'PICKER_PROCESS_RUNNING'
+
+
 def _install_locked(session, paths):
+    _runtime_for_replacement(session)
     # Fixed file allowlist. Config is deliberately excluded from payload updates.
     digests = {name: hashlib.sha256(paths[name].read_bytes()).hexdigest() for name in FILES}
     session.transport.run(f'mkdir -p {ROOT}')
@@ -182,23 +202,14 @@ def _install_locked(session, paths):
     # Digest manifest covers immutable payload only; config/layout persist independently.
     manifest = ''.join(f'{digests[name]}  {name}\n' for name in FILES)
     encoded = base64.b64encode(manifest.encode()).decode()
-    # Retire only the supervisor first, so an absent process cannot respawn
-    # between inventory and replacement. The staged script is already verified.
+    # Recheck the owner after staging, before stopping the supervisor.
+    was_running = _runtime_for_replacement(session)
     stopped=session.transport.run(f'set -e; /bin/sh {ROOT}/picker-start.sh.new supervise-stop; echo PICKER_SUPERVISOR_STOPPED',timeout=12)
     if stopped.get('stdout','').strip()!='PICKER_SUPERVISOR_STOPPED':
         raise ValueError('Picker supervisor stop is unconfirmed; payload was not replaced')
-    probe=session.transport.run('if pidof ascent_picker_rt >/dev/null; then echo PICKER_PROCESS_RUNNING; else echo PICKER_PROCESS_STOPPED; fi',timeout=20).get('stdout','').strip()
-    if probe=='PICKER_PROCESS_RUNNING':
-        import caddx_picker_runtime
-        owner=caddx_picker_runtime.request(session)['runtime']
-        safe=(owner.get('lifecycle')==1 and owner.get('loaded')==0)or(owner.get('lifecycle')!=1 and owner.get('enabled')is False)
-        if owner.get('busy')or owner.get('faulted')or not safe:
-            raise ValueError('Picker replacement requires its receiver-owned unload/upgrade barrier; software was not stopped')
-    elif probe!='PICKER_PROCESS_STOPPED':
-        raise ValueError('Picker process state is unknown; payload was not replaced')
     # Stop the supervisor before replacing executable files. Persistent config survives.
     replaced = session.transport.run(
-        _replace_command(encoded, probe == 'PICKER_PROCESS_RUNNING'), timeout=60)
+        _replace_command(encoded, was_running), timeout=60)
     if replaced.get('stdout', '').splitlines()[-1:] != ['PICKER_PAYLOAD_REPLACED']:
         raise ValueError('Picker payload replacement was not confirmed.')
     # Same narrowly matched boot tap hook as INSTALL_TO_VRX.sh; no live Ground restart.
