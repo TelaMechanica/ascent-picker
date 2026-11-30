@@ -16,6 +16,8 @@ import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 for entry in (str(ROOT / "host"), str(ROOT)):
@@ -252,6 +254,24 @@ class WiredEndToEnd(ReceiverAdapterBase):
 
 
 class DeployHonesty(ReceiverAdapterBase):
+    def test_busy_receiver_refuses_replacement_before_staging(self):
+        import caddx_picker_runtime
+        import picker_deploy
+
+        commands = []
+        def run(command, timeout):
+            commands.append(command)
+            return {"stdout": "PICKER_PROCESS_RUNNING"}
+
+        receiver = SimpleNamespace(transport=SimpleNamespace(run=run))
+        with patch.object(caddx_picker_runtime, "request", return_value={"runtime": {
+            "lifecycle": 1, "loaded": 0, "busy": True, "faulted": False,
+        }}):
+            with self.assertRaisesRegex(ValueError, "software was not stopped"):
+                picker_deploy._install_locked(receiver, {})
+        self.assertEqual(len(commands), 1)
+        self.assertIn("pidof ascent_picker_rt", commands[0])
+
     def test_deploy_without_receiver_requires_one(self):
         out = picker_app.deploy({}, None)
         self.assertFalse(out["ok"])
