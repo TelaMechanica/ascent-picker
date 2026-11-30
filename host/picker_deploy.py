@@ -111,11 +111,17 @@ def _install(session, paths=None):
             if not path.is_file() or manifest.get('files', {}).get(key) != hashlib.sha256(path.read_bytes()).hexdigest():
                 raise ValueError(f'Picker staged payload mismatch: {name}')
             paths[name] = path
-    session.transport.run(f'mkdir -p {ROOT}; mkdir {ROOT}/.install-lock')
+    lock = f'{ROOT}/.install-lock'
+    acquired = session.transport.run(
+        f'set -e; test ! -L {ROOT}; mkdir -p {ROOT}; '
+        f'test "$(readlink -f {ROOT})" = {ROOT}; mkdir {lock}; echo PICKER_INSTALL_LOCKED',
+        timeout=12)
+    if acquired.get('exit', 0) != 0 or acquired.get('stdout', '').strip() != 'PICKER_INSTALL_LOCKED':
+        raise ValueError('Picker installation lock was not acquired.')
     try:
         return _install_locked(session, paths)
     finally:
-        session.transport.run(f'rmdir {ROOT}/.install-lock')
+        session.transport.run(f'rmdir {lock}', timeout=12)
 
 
 def _replace_command(encoded, was_running):
@@ -198,7 +204,6 @@ def _install_locked(session, paths):
     _runtime_for_replacement(session)
     # Fixed file allowlist. Config is deliberately excluded from payload updates.
     digests = {name: hashlib.sha256(paths[name].read_bytes()).hexdigest() for name in FILES}
-    session.transport.run(f'mkdir -p {ROOT}')
     for name in FILES:
         digest = digests[name]
         uploaded = session.transport.upload(paths[name], 'picker-' + name)
