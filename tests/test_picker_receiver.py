@@ -275,6 +275,25 @@ class DeployHonesty(ReceiverAdapterBase):
         self.assertEqual(len(commands), 1)
         self.assertIn("pidof ascent_picker_rt", commands[0])
 
+    def test_failed_install_lock_never_stages_or_releases_another_install(self):
+        import picker_deploy
+
+        commands = []
+        def run(command, timeout=None):
+            commands.append(command)
+            if len(commands) == 1:
+                return {"stdout": "LEGACY_LAYOUT", "exit": 0}
+            return {"stdout": "", "exit": 1}
+
+        receiver = SimpleNamespace(transport=SimpleNamespace(run=run))
+        with patch.object(picker_deploy, "_install_locked") as install:
+            with self.assertRaisesRegex(ValueError, "lock was not acquired"):
+                picker_deploy._install(receiver, {})
+        install.assert_not_called()
+        self.assertEqual(len(commands), 2)
+        self.assertIn("mkdir", commands[1])
+        self.assertNotIn("rmdir", commands[1])
+
     def test_standalone_reads_exact_bundle_without_desktop_modules(self):
         import picker_deploy
 
