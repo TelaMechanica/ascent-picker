@@ -232,6 +232,9 @@ class ConfiguredReceiver(picker_app.Receiver):
         return picker_runtime.request(self._session, target)
 
     # -- payload deploy ---------------------------------------------------- #
+    def unload(self) -> dict:
+        return picker_deploy.unload(self._session)
+
     def removal_status(self) -> dict:
         return picker_deploy.removal_status(self._session)
 

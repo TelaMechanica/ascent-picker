@@ -93,6 +93,21 @@ def parse(text: str) -> dict:
     return fields
 
 
+def quiesce(session) -> dict:
+    """Obtain the receiver-owned unload barrier before stopping software."""
+    try:
+        reply = session.transport.run(command('QUIESCE'), timeout=20)
+        if not reply or reply.get('exit', 0) != 0 or reply.get('ok') is False:
+            raise ValueError('Picker runtime did not confirm the command')
+        status = parse(reply.get('stdout', ''))
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        raise PickerRequestError('PICKER_NOT_QUIESCED', 'Picker did not confirm it was safe to stop.') from exc
+    if (status.get('result') != 'quiesced' or status.get('lifecycle') != 1
+            or status.get('loaded') != 0 or status.get('busy') or status.get('faulted')):
+        raise PickerRequestError('PICKER_NOT_QUIESCED', 'Picker did not confirm it was safe to stop.')
+    return status
+
+
 def request(session, bbid: str | None = None) -> dict:
     cmd = command('SELECT BBID ' + bbid if bbid else 'STATUS')
     try:
