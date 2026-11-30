@@ -170,9 +170,6 @@ function renderPicker() {
   if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
   if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
 
-  if (state.pickerDiscover?.fleet_readable && !opts.length && !state.pickerDiscover.candidates?.length)
-    out += '<p class="muted">No bound VTXs were found. Check Manage Fleet in Ascent Control.</p>';
-
   const styles = d.icon_styles || [], tokens = d.icon_tokens || [], iconStyle = layout.icon_style || 'vector';
   const discCand = (state.pickerDiscover && state.pickerDiscover.candidates) || [];
   const optBbs = new Set(opts.map(o => o.bb_id));
@@ -333,7 +330,7 @@ function pickerDiscoveryPanel(disc) {
   let live;
   if (disc.linked_bb_id) live = `<p class="good">Connected now: <code>${esc(disc.linked_bb_id)}</code></p>`;
   else if (!idle) live = `<p class="muted">A VTX is connected, but the link does not report which one. Power on just the one you want to identify; it is the live row.</p>`;
-  else live = `<p class="muted">Passive live identity is unavailable. The rows below show this receiver’s stored fleet membership.</p>`;
+  else live = `<p class="muted">Live VTX identity unavailable.</p>`;
   let rows = '';
   for (const c of cand) {
     const liveTag = c.linked ? valText('● LIVE', 'good') : '';
@@ -342,9 +339,9 @@ function pickerDiscoveryPanel(disc) {
   }
   const table = cand.length
     ? `<table><thead><tr><th>VTX BB ID</th><th>NICKNAME</th></tr></thead><tbody>${rows}</tbody></table>`
-    : `<p class="muted">This receiver has no bound VTXs. Binding is a separate step; a VTX that has never been bound will not appear here.</p>`;
+    : `<p class="muted">No bound VTXs were found.</p>`;
   return panel('CONNECTED VTX',
-    `<p class="muted">The VTXs this receiver is bound to — power one on to see which is live. Names are managed in Ascent Control (MANAGE FLEET). A name set there appears here and makes the VTX pickable by name; an unnamed VTX is still pickable by its BB ID.</p>`
+    `<p class="muted">Name bound VTXs in Ascent Control under Manage Fleet.</p>`
     + live + table
     + `<div class="toolbar">${rescan}</div>`);
 }
