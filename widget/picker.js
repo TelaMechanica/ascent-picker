@@ -80,6 +80,15 @@ function pickerOutcomeMessage(j, who) {
   return globalThis.AscentPickerStatus.outcomeMessage(j, who, safeErr);
 }
 
+function pickerOperationAvailable(document, id) {
+  if (window.parent === window) return true;
+  const capabilities = document?.runtime_capabilities;
+  const session = capabilities?.receiver_session;
+  return capabilities?.schema === 'ascent.widget.runtime-capabilities.v1' &&
+    !!session?.receiver_id && !!session.boot_id &&
+    capabilities.operations?.[id]?.available === true;
+}
+
 async function pollPickerRuntime() {
   const current = state.picker;
   if (!current?.acknowledged || document.hidden || state.pickerLoading || state.pickerSaving ||
@@ -95,15 +104,34 @@ async function pollPickerRuntime() {
     state.pickerRuntimePolling = false;
   }
   if (state.picker !== current || state.pickerSelecting || state.pickerSaving) return;
+  const capabilities = observation?.runtime_capabilities ?? null;
+  const previousSession = current.runtime_capabilities?.receiver_session;
+  const session = capabilities?.receiver_session;
+  if (previousSession?.boot_id && session?.boot_id) {
+    if (previousSession.receiver_id !== session.receiver_id || previousSession.boot_id !== session.boot_id) {
+      state.pickerDiscover = null;
+      state.pickerProjection = null;
+      state.picker = null;
+      render();
+      return;
+    }
+    if (session.observed_at_unix_ms < previousSession.observed_at_unix_ms) return;
+  }
   const runtime = observation?.runtime || null;
   const fields = {
     runtime,
+    runtime_capabilities: capabilities,
     runtime_reason: runtime ? null : observation?.runtime_reason || 'Receiver Picker state did not respond.',
     selected_target: runtime ? observation.selected_target ?? null : null,
     selected_target_nickname: runtime ? observation.selected_target_nickname ?? null : null,
     switch_gate: runtime ? observation.switch_gate : {in_flight: false},
   };
-  if (Object.keys(fields).every(key => JSON.stringify(fields[key]) === JSON.stringify(current[key]))) return;
+  if (Object.keys(fields).every(key => key === 'runtime_capabilities'
+    ? JSON.stringify(capabilities?.operations) === JSON.stringify(current.runtime_capabilities?.operations)
+    : JSON.stringify(fields[key]) === JSON.stringify(current[key]))) {
+    current.runtime_capabilities = capabilities;
+    return;
+  }
   if (document.activeElement?.matches?.('#content input, #content select, #content textarea')) return;
   state.picker = {...current, ...fields};
   render();
@@ -174,7 +202,7 @@ function renderPicker() {
   const projectionKnown = !!(proj && proj.receiver && proj.receiver.connected === true && typeof proj.enabled === 'boolean');
   const pickerDisabled = !d.runtime || !d.runtime.enabled || !!d.runtime.faulted || !projectionKnown || proj.enabled === false;
   const cellCountMismatch = globalThis.AscentPickerStatus.cellCountMismatch(proj, d.runtime);
-  const selectBlocked = gateBusy || pickerDisabled || cellCountMismatch || !!state.pickerSaving;
+  const selectBlocked = !pickerOperationAvailable(d, 'picker.select') || gateBusy || pickerDisabled || cellCountMismatch || !!state.pickerSaving;
 
   out += panel('PICKER',
     `<p class="muted">Choose which aircraft VTX the goggles follow. Switching is a `
@@ -198,7 +226,7 @@ function renderPicker() {
   out += pickerActivationPanel(proj);
   out += kv('Receiver active cells', d.runtime ? val(String(d.runtime.active), cellCountMismatch ? 'warnc' : '') : val('unknown', 'muted'), false);
   out += `<div class="toolbar"><button class="secondary" id="pickerApplyRuntime"`
-    + `${(state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
+    + `${(!pickerOperationAvailable(d, 'picker.config.apply') || state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
   if (state.pickerSaving) out += '<p class="muted">Saving configuration on this computer… Receiver Apply waits for this save.</p>';
   if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
   if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
@@ -426,7 +454,7 @@ function pickerSaveCfg(cfg) {
 
 function bindPicker() {
   $('#pickerApplyRuntime')?.addEventListener('click', async () => {
-    if (state.pickerSaving) return;
+    if (state.pickerSaving || !pickerOperationAvailable(state.picker, 'picker.config.apply')) return;
     if (!confirm('Apply receiver config? RC position changes can release the current video link.')) return;
     state.pickerSaving = true;
     render();
@@ -497,6 +525,7 @@ function bindPicker() {
     cfg.binding.channel = Math.max(1, Math.min(16, +e.target.value || 1)); pickerSaveCfg(cfg);
   });
   $$('button[data-select-cell]').forEach(el => el.addEventListener('click', async () => {
+    if (state.pickerSelecting || !pickerOperationAvailable(state.picker, 'picker.select')) return;
     const slot = +el.dataset.selectCell;
     const who = el.dataset.selectName || 'the selected VTX';
     if (!confirm('Switch to ' + who + '?\n\nConfirm ' + who + ' is POWERED ON. '
