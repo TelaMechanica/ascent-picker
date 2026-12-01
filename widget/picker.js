@@ -11,6 +11,10 @@
  * no receiver is wired, rather than inventing device state. */
 'use strict';
 
+if(window.parent!==window){
+  document.documentElement.dataset.embedded='true';
+}
+
 /* ---- inlined shared helpers (mirrors app.js) ---- */
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -52,7 +56,7 @@ const state = {
   picker: null, pickerLoading: false,
   pickerDiscover: null, pickerDiscoverLoading: false,
   pickerProjection: null, pickerProjectionLoading: false,
-  pickerSelecting: false, pickerSaving: false,
+  pickerSelecting: false, pickerSaving: false, pickerRuntimePolling: false,
   pickerSelectMsg: null, pickerSelectRequest: null,
 };
 
@@ -74,6 +78,35 @@ async function fetchJson(url, allowError = false, timeoutMs = 0) {
 
 function pickerOutcomeMessage(j, who) {
   return globalThis.AscentPickerStatus.outcomeMessage(j, who, safeErr);
+}
+
+async function pollPickerRuntime() {
+  const current = state.picker;
+  if (!current?.acknowledged || document.hidden || state.pickerLoading || state.pickerSaving ||
+      state.pickerSelecting || state.pickerRuntimePolling || state.pickerDiscoverLoading ||
+      state.pickerProjectionLoading || document.activeElement?.matches?.('#content input, #content select, #content textarea')) return;
+  state.pickerRuntimePolling = true;
+  let observation;
+  try {
+    observation = await fetchJson('/api/picker/runtime', true, 5000);
+  } catch {
+    observation = null;
+  } finally {
+    state.pickerRuntimePolling = false;
+  }
+  if (state.picker !== current || state.pickerSelecting || state.pickerSaving) return;
+  const runtime = observation?.runtime || null;
+  const fields = {
+    runtime,
+    runtime_reason: runtime ? null : observation?.runtime_reason || 'Receiver Picker state did not respond.',
+    selected_target: runtime ? observation.selected_target ?? null : null,
+    selected_target_nickname: runtime ? observation.selected_target_nickname ?? null : null,
+    switch_gate: runtime ? observation.switch_gate : {in_flight: false},
+  };
+  if (Object.keys(fields).every(key => JSON.stringify(fields[key]) === JSON.stringify(current[key]))) return;
+  if (document.activeElement?.matches?.('#content input, #content select, #content textarea')) return;
+  state.picker = {...current, ...fields};
+  render();
 }
 
 /* ---- rendering ---- */
@@ -146,7 +179,7 @@ function renderPicker() {
   out += panel('PICKER',
     `<p class="muted">Choose which aircraft VTX the goggles follow. Switching is a `
     + `deliberate release of the active video link — a pilot action under your responsibility.</p>`
-    + `<label class="switch-row"><span>I understand switching VTX releases the current `
+    + `<label class="switch-row picker-acknowledgement"><span>I understand switching VTX releases the current `
     + `video link, and accept responsibility</span>`
     + `<input type="checkbox" id="pickerAck"${ack ? ' checked' : ''}><i></i></label>`
     + `<p class="muted">Before a drone can be picked — it must be enrolled under MANAGE FLEET `
@@ -395,6 +428,8 @@ function bindPicker() {
   $('#pickerApplyRuntime')?.addEventListener('click', async () => {
     if (state.pickerSaving) return;
     if (!confirm('Apply receiver config? RC position changes can release the current video link.')) return;
+    state.pickerSaving = true;
+    render();
     let r;
     try {
       const resp = await fetch('/api/picker/config/apply', {
@@ -411,6 +446,7 @@ function bindPicker() {
     } catch (error) {
       state.pickerSelectMsg = { ok: false, text: 'Receiver config response unavailable; receiver outcome is unknown. ' + safeErr(error) };
     }
+    state.pickerSaving = false;
     state.picker = null; render();
   });
   $('#pickerAck')?.addEventListener('change', e => pickerPost('/api/picker/ack', { acknowledged: e.target.checked }));
@@ -497,3 +533,29 @@ viewTheme.addEventListener('change', () => {
 });
 
 render();
+
+// An embedded view follows the desktop shell's presentation preferences.
+{
+  const origin = document.referrer.match(/^http:\/\/127[.]0[.]0[.]1:[0-9]{1,5}(?=\/|$)/)?.[0];
+  if (window.parent !== window && origin) {
+    document.documentElement.dataset.embedded = 'true';
+    setInterval(pollPickerRuntime, 2500);
+    window.addEventListener('message', event => {
+      if (event.source !== window.parent || event.origin !== origin) return;
+      const context = event.data;
+      if (context?.type !== 'ascent:widget:presentation' ||
+          !['day', 'night'].includes(context.theme) || typeof context.advanced !== 'boolean') return;
+      const theme = document.querySelector('#view-theme');
+      const value = context.theme === 'day' ? 'day' : 'night';
+      if (theme && theme.value !== value) {
+        theme.value = value;
+        theme.dispatchEvent(new Event('change'));
+      }
+      const advanced = document.querySelector('#advanced');
+      if (advanced && advanced.checked !== context.advanced) {
+        advanced.checked = context.advanced;
+        advanced.dispatchEvent(new Event('change'));
+      }
+    });
+  }
+}
