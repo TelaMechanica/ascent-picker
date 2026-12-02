@@ -414,7 +414,56 @@ def receiver_fleet_export(receiver: Receiver | None = None) -> dict:
 
 
 def receiver_fleet_preview(body, receiver: Receiver | None = None) -> dict:
-    return _gated()
+    """Preview membership changes against the bound receiver with one read."""
+    fleet = receiver_fleet_read(receiver)
+    if not fleet['ok']:
+        return fleet
+    mode = body.get('mode') if isinstance(body, dict) else None
+    incoming = body.get('bb_ids', []) if isinstance(body, dict) else None
+    if mode not in ('replace', 'merge', 'remove', 'clear') or not isinstance(incoming, list):
+        return {'ok': False, 'connected': True, 'outcome': 'invalid',
+                'reason': 'Select a fleet operation and supply a list of aircraft IDs.'}
+
+    current = []
+    requested = []
+    conflicts = []
+    for raw_ids, normalized in ((fleet['candidates'], current), (incoming, requested)):
+        if not isinstance(raw_ids, list):
+            return {'ok': False, 'connected': True, 'outcome': 'read_failed',
+                    'reason': 'The receiver returned an invalid fleet.'}
+        seen = set()
+        for raw in raw_ids:
+            try:
+                identity = cp.normalize_bb_id(raw)
+            except cp.PickerError as error:
+                conflicts.append({'code': error.code, 'value': raw})
+                continue
+            if identity in seen:
+                conflicts.append({'code': 'DUPLICATE', 'value': identity})
+                continue
+            seen.add(identity)
+            normalized.append(identity)
+
+    current_set, requested_set = set(current), set(requested)
+    if mode == 'replace':
+        desired = requested
+    elif mode == 'merge':
+        desired = current + [identity for identity in requested if identity not in current_set]
+    elif mode == 'remove':
+        desired = [identity for identity in current if identity not in requested_set]
+    else:
+        desired = []
+    maximum = 100
+    desired_set = set(desired)
+    added = [identity for identity in desired if identity not in current_set]
+    removed = [identity for identity in current if identity not in desired_set]
+    if len(desired) > maximum:
+        conflicts.append({'code': 'OVER_CAPACITY', 'value': len(desired), 'max': maximum})
+    return {'ok': not conflicts, 'connected': True, 'outcome': 'preview',
+            'already_present': [identity for identity in desired if identity in current_set],
+            'add': added, 'remove': removed, 'conflicts': conflicts,
+            'current_count': len(current), 'final_count': len(desired),
+            'max_candidates': maximum, 'changes': desired != current}
 
 
 def receiver_fleet_apply(body, receiver: Receiver | None = None) -> dict:
