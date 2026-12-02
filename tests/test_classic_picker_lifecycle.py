@@ -32,6 +32,9 @@ def exercise_lifecycle(tmp_path):
     script = script.replace('/usrdata/ascent/', str(tmp_path) + '/')
     script = script.replace('/tmp/ascent-native-supervisor', str(tmp_path / 'supervisor'))
     pins = re.findall(r'[a-f0-9]{64}', script)
+    # Use the coexisting-layout supervisor in this fixture. The next two pins
+    # describe the common startup package.
+    pins = [pins[0], *pins[3:]]
     assert len(pins) == len(payloads)
     for (name, data), pin in zip(payloads.items(), pins):
         (root if name == 'native-start.sh' else stage).joinpath(name).write_bytes(data)

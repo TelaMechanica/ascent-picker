@@ -20,7 +20,11 @@ digest() {
 for directory in "$root" "$state"; do
     [ -d "$directory" ] && [ "$(readlink -f "$directory")" = "$directory" ] || exit 3
 done
-digest "$root/native-start.sh" 252f2928fbc2e91a6a662b3e0380f92d31817458a801acb6b52e0a03ec7f60f5 || exit 3
+if ! digest "$root/native-start.sh" 252f2928fbc2e91a6a662b3e0380f92d31817458a801acb6b52e0a03ec7f60f5; then
+    digest "$root/native-start.sh" 364816ccac19c3e3159178b56210398804f1ed6aa7e5ac9ca30090e53332e503 || exit 3
+    digest "$root/payload.sha256" 120078f4e91e3f6aad83bd33a8ea7acf4bb017d464ffa60fed266f04856c782d || exit 3
+    (cd "$root" && sha256sum -c payload.sha256 >/dev/null) || exit 3
+fi
 [ -f "$root/payload.sha256" ] && [ ! -L "$root/payload.sha256" ] || exit 3
 if grep -E 'ascent_picker_(rt|overlay|ipc_client)' "$root/payload.sha256" >/dev/null; then
     exit 3
