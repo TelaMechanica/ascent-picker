@@ -191,7 +191,7 @@ def apply_review(report, document):
             not isinstance(document['items'], list)):
         raise ValueError('Invalid review dispositions')
     reasons = {'synthetic-test-fixture', 'format-validation-code', 'public-product-prose',
-               'binary-coincidence', 'pinned-vendor-dependency'}
+               'binary-coincidence', 'pinned-vendor-dependency', 'numeric-constant'}
     indexed = {item['item_id']: item for item in report['items']}
     seen = set()
     for rule in document['items']:

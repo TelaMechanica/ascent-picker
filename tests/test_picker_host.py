@@ -225,6 +225,28 @@ class SelectResolution(PickerHostBase):
 
 
 class WiredReceiverPaths(PickerHostBase):
+    def test_receiver_fleet_preview_uses_bound_membership_and_never_writes(self):
+        first, second, third = (bbid(seed) for seed in range(1, 4))
+        receiver = FakeReceiver([first, second])
+        for mode, added, removed in (
+            ('merge', [third], []), ('replace', [third], [first]),
+            ('remove', [], [second]), ('clear', [], [first, second]),
+        ):
+            preview = picker_app.receiver_fleet_preview(
+                {'mode': mode, 'bb_ids': [second, third]}, receiver)
+            self.assertTrue(preview['ok'])
+            self.assertEqual(preview['add'], added)
+            self.assertEqual(preview['remove'], removed)
+            self.assertEqual(receiver.candidates, [first, second])
+        preview = picker_app.receiver_fleet_preview(
+            {'mode': 'merge', 'bb_ids': [third, third]}, receiver)
+        self.assertFalse(preview['ok'])
+        self.assertEqual(preview['conflicts'], [{'code': 'DUPLICATE', 'value': third}])
+        preview = picker_app.receiver_fleet_preview(
+            {'mode': 'replace', 'bb_ids': [bbid(seed) for seed in range(1, 102)]}, receiver)
+        self.assertFalse(preview['ok'])
+        self.assertEqual(preview['conflicts'][0]['code'], 'OVER_CAPACITY')
+
     def test_wired_receiver_drives_document_projection_and_select(self):
         picker_app.ack({"acknowledged": True}, None)
         self._save({"hopper": {"slots": [bbid(1), bbid(2)]},

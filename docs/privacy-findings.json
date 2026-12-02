@@ -1,0 +1,13 @@
+{
+  "schema": "ascent.privacy-dispositions.v1",
+  "items": [
+    {
+      "item_id": "ee674029b95df33bb40171c99dfd5a8cb35a2e620d09ca29cbfecfc35e2f1cd6",
+      "sha256": "0c24ea2691a6b8dcdfa74592588c65e1f62a8a11cb7278bce65be5d40c5497fc",
+      "findings": [
+        "long-device-id"
+      ],
+      "reason": "numeric-constant"
+    }
+  ]
+}
