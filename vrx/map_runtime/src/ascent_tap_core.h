@@ -53,7 +53,14 @@ int  a_tap_needs_probe(const a_tap_fds *t, int fd);
 /* Record the outcome of that one-shot probe. */
 void a_tap_note_probe(a_tap_fds *t, int fd, int is_target);
 
-/* Exact match against A_TAP_TTY_PATH. Exposed for tests. */
+/* Exact match against the active target path. Exposed for tests. */
 int  a_tap_path_is_target(const char *path);
+
+/* Override the classified RC UART path ONCE at init (the preload resolves it
+ * from ASCENT_TAP_PORT). Accepts only "/dev/ttyS<N>"; returns 1 if accepted, 0
+ * if rejected, in which case the previous/compile-time default is kept. Still a
+ * compare-only string — see the contract in ascent_tap_core.c. Default is
+ * A_TAP_TTY_PATH (ttyS2, MAX); the VRX Pro passes ttyS0. */
+int  a_tap_set_target(const char *path);
 
 #endif
