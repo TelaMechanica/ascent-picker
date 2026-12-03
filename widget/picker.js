@@ -79,6 +79,23 @@ function pickerOutcomeMessage(j, who) {
 /* ---- rendering ---- */
 function render() { renderPicker(); }
 
+/* Host "Advanced" disclosure. Informational and expert-tuning panels (RC source
+ * identity, live status telemetry, glyph/preview cosmetics, stable-hold/cooldown)
+ * are shown only when Ascent Control's own Advanced toggle is on, so the default
+ * view is the clean pilot flow: pick an aircraft, SELECT, RC channel, overlay.
+ * Read same-origin from the host's localStorage; default OFF, and fail OFF if the
+ * value is unreadable (private window, cross-origin) — the safe simplified view. */
+let _advancedListenerBound = false;
+function hostAdvanced() {
+  try {
+    if (!_advancedListenerBound && typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('storage', e => { if (!e || e.key === 'ascent.advanced') render(); });
+      _advancedListenerBound = true;
+    }
+    return typeof localStorage !== 'undefined' && localStorage.getItem('ascent.advanced') === '1';
+  } catch (_) { return false; }
+}
+
 function showContent(html) {
   $('#status').hidden = true;
   const c = $('#content');
@@ -159,8 +176,10 @@ function renderPicker() {
     showContent(out); bindPicker(); return;
   }
 
-  out += pickerRcSourcePanel(d.rc_source);
-  out += '<p class="muted">Picker switching uses VRX-local RC/PWM. Host HID does not switch Picker.</p>';
+  if (hostAdvanced()) {
+    out += pickerRcSourcePanel(d.rc_source);
+    out += '<p class="muted">Picker switching uses VRX-local RC/PWM. Host HID does not switch Picker.</p>';
+  }
   out += '<p class="muted">The RC table below describes saved configuration on this computer. It takes effect on the receiver only after Apply succeeds.</p>';
   out += pickerActivationPanel(proj);
   out += kv('Receiver active cells', d.runtime ? val(String(d.runtime.active), cellCountMismatch ? 'warnc' : '') : val('unknown', 'muted'), false);
@@ -202,22 +221,30 @@ function renderPicker() {
   const styleSel = `<select class="text-input" id="pickerIconStyle">`
     + styles.map(s => `<option value="${esc(s.name)}"${s.name === iconStyle ? ' selected' : ''}>${esc(s.label)}</option>`).join('')
     + `</select>`;
-  out += panel('GLYPH STYLE',
-    `<p class="muted">The icon art used for cell glyphs. Pick a style; assign a glyph per cell above.</p>`
-    + kvControl('Style', styleSel));
+  // Primary: a real overlay show/hide toggle, promoted from the read-only "Saved
+  // Picker visibility" that used to sit inside BAR PREVIEW. Writes cfg.layout.visible.
+  out += panel('GOGGLES OVERLAY',
+    `<label class="switch-row"><span>Show the picker overlay on the goggles</span>`
+    + `<input type="checkbox" role="switch" id="pickerOverlayVisible"${layout.visible === false ? '' : ' checked'}><i></i></label>`
+    + `<p class="muted">The last-picked-VTX display on the goggles. RC switching and SELECT work whether or not the overlay is shown. Apply config to update the receiver.</p>`);
 
-  const theme = layout.theme || 'dark';
-  const tbtn = (v, l) => `<button class="${theme === v ? 'action' : 'secondary'}" data-theme="${v}">${l}</button>`;
-  const cellSel = `<select class="text-input" id="pickerCells">`
-    + [2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${(layout.cells || 3) === n ? ' selected' : ''}>${n} cells</option>`).join('')
-    + `</select>`;
-  out += panel('BAR PREVIEW',
-    `<p class="muted">Read-only cell preview. Placement and size are edited in Ascent Control’s Widget Layout.</p>`
-    + pickerBarCanvas(d)
-    + kv('Saved Picker visibility', layout.visible === false ? 'Hidden' : 'Shown', false)
-    + kvControl('Configured choices', cellSel)
-    + `<p class="muted">Configured choices and theme save on this computer. Use APPLY CONFIG TO RECEIVER to update them. Configured choices controls both RC choices and bar cells; reducing it removes choices from the active configuration.</p>`
-    + kvControl('Theme', `<div class="segmented">${tbtn('dark', 'DARK')}${tbtn('light', 'LIGHT')}</div>`));
+  if (hostAdvanced()) {
+    out += panel('GLYPH STYLE',
+      `<p class="muted">The icon art used for cell glyphs. Pick a style; assign a glyph per cell above.</p>`
+      + kvControl('Style', styleSel));
+
+    const theme = layout.theme || 'dark';
+    const tbtn = (v, l) => `<button class="${theme === v ? 'action' : 'secondary'}" data-theme="${v}">${l}</button>`;
+    const cellSel = `<select class="text-input" id="pickerCells">`
+      + [2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${(layout.cells || 3) === n ? ' selected' : ''}>${n} cells</option>`).join('')
+      + `</select>`;
+    out += panel('BAR PREVIEW',
+      `<p class="muted">Read-only cell preview. Placement and size are edited in Ascent Control’s Widget Layout.</p>`
+      + pickerBarCanvas(d)
+      + kvControl('Configured choices', cellSel)
+      + `<p class="muted">Configured choices and theme save on this computer. Use APPLY CONFIG TO RECEIVER to update them. Configured choices controls both RC choices and bar cells; reducing it removes choices from the active configuration.</p>`
+      + kvControl('Theme', `<div class="segmented">${tbtn('dark', 'DARK')}${tbtn('light', 'LIGHT')}</div>`));
+  }
 
   const bind = cfg.binding || {}, bmode = bind.enabled && bind.mode ? bind.mode : 'off';
   const rcModeSwitch = `<label class="switch-row"><span>Enable RC switching</span>`
@@ -230,9 +257,11 @@ function renderPicker() {
     + `across active-valid VTX cells with ±10 µs boundary hysteresis. Manual SELECT and RC use the same receiver engine. Apply config to activate saved changes.</p>`
     + rcModeSwitch
     + kvControl('Receiver RC channel', rcChannelSelect)
-    + kvControl('Stable hold (ms)', `<input class="text-input" id="pickerHold" type="number" min="0" max="5000" value="${Math.round((bind.hold_stable_s ?? 0.12) * 1000)}">`)
-    + kvControl('Advisory cooldown (s)', `<input class="text-input" id="pickerCooldown" type="number" min="0" max="300" step="1" value="${cfg.cooldown_s ?? 0}">`)
-    + `<p class="muted">Advisory countdown only; it does not block or delay RC or manual SELECT. Zero hides it.</p>`
+    + (hostAdvanced()
+      ? kvControl('Stable hold (ms)', `<input class="text-input" id="pickerHold" type="number" min="0" max="5000" value="${Math.round((bind.hold_stable_s ?? 0.12) * 1000)}">`)
+        + kvControl('Advisory cooldown (s)', `<input class="text-input" id="pickerCooldown" type="number" min="0" max="300" step="1" value="${cfg.cooldown_s ?? 0}">`)
+        + `<p class="muted">Advisory countdown only; it does not block or delay RC or manual SELECT. Zero hides it.</p>`
+      : '')
     + (bmode === 'carousel' ? notice('Saved button mode requires conversion to Switch mode before applying.', 'warn') : '')
     + `<p class="muted">The receiver parks the VTX being left, verifies stable CONNECT under the target-only candidate list, then restores the joined VTX. An unavailable target recovers once without retrying.</p>`);
 
@@ -245,7 +274,7 @@ function renderPicker() {
   const gateRow = gate.in_flight ? kv('Switch', val('IN PROGRESS — verifying link', 'warnc'), false) : '';
   const currentSelectMsg = !state.pickerSelecting && (!state.pickerSelectMsg?.receiverContext || state.pickerSelectMsg.receiverContext === pickerResultContext())
     ? globalThis.AscentPickerStatus.currentMessage(state.pickerSelectMsg, d.runtime) : null;
-  out += panel('STATUS',
+  if (hostAdvanced()) out += panel('STATUS',
     kvControl('On-unit picker', (sdisc == null) ? valText('CHECKING…', 'muted')
       : pPresent ? valText('RESPONDING', 'good') : valText('STATUS UNAVAILABLE', 'warnc'))
     + (!pPresent && d.runtime_reason ? `<p class="muted">${esc(d.runtime_reason)}</p>` : '')
@@ -423,6 +452,10 @@ function bindPicker() {
   $('#pickerCells')?.addEventListener('change', e => {
     const cfg = pickerCfgClone(); cfg.layout = cfg.layout || {};
     cfg.layout.cells = +e.target.value; pickerSaveCfg(cfg);
+  });
+  $('#pickerOverlayVisible')?.addEventListener('change', e => {
+    const cfg = pickerCfgClone(); cfg.layout = cfg.layout || {};
+    cfg.layout.visible = e.target.checked; pickerSaveCfg(cfg);
   });
   $$('button[data-theme]').forEach(el => el.addEventListener('click', () => {
     const cfg = pickerCfgClone(); cfg.layout = cfg.layout || {};
