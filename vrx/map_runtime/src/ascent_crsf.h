@@ -22,6 +22,7 @@
 #define A_CRSF_MIN_LEN          2u
 #define A_CRSF_TYPE_GPS      0x02u
 #define A_CRSF_TYPE_RC_CHANNELS 0x16u  /* RC_CHANNELS_PACKED: 16 x 11-bit, 22-byte payload */
+#define A_CRSF_TYPE_ATTITUDE 0x1Eu  /* ATTITUDE: pitch/roll/yaw, 6-byte payload, radians*1e4 */
 #define A_CRSF_RC_CHANNELS     16u
 
 /* Address-byte policy. STRICT is the default and is the fix for F-CRSF-1.
@@ -50,6 +51,13 @@ typedef struct {
     au8  addr;                   /* address byte of the frame it came from */
 } a_crsf_rc;
 
+/* Last accepted ATTITUDE frame (type 0x1E). Raw CRSF radians*1e4; yaw_cd derived heading. */
+typedef struct {
+    as16 pitch_rad_e4, roll_rad_e4, yaw_rad_e4;
+    au16 yaw_cd;
+    au8  addr;
+} a_crsf_attitude;
+
 typedef struct {
     au8  buf[A_CRSF_BUF];
     au32 n;
@@ -65,6 +73,9 @@ typedef struct {
     a_crsf_rc rc;
     au64 rc_updates;
     au64 rc_frames;
+
+    a_crsf_attitude att;
+    au64 att_updates, att_frames;
 
     /* Observability. Every rejection path is counted; nothing is silent.
      * addr_reject_last records the address byte of a frame that passed CRC but
