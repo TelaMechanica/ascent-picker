@@ -16,9 +16,37 @@ static int  bget(const au8 *m, int fd){
 
 void a_tap_fds_init(a_tap_fds *t){ a_memset(t, 0, sizeof(*t)); }
 
+/* The device path the tap classifies as the RC UART. Defaults to the
+ * compile-time A_TAP_TTY_PATH (ttyS2 on MAX). A single init-time override lets
+ * ONE binary serve platforms whose RC UART differs (the VRX Pro uses ttyS0),
+ * WITHOUT weakening the contract: this is still only a string the tap COMPARES
+ * against readlink()/open() paths. Nothing here opens, owns or configures it. */
+static char        a_tap_target_buf[16] = A_TAP_TTY_PATH;
+static const char *a_tap_active_target  = a_tap_target_buf;
+
+/* Accept only "/dev/ttyS" + 1..N digits, bounded. Anything else is rejected and
+ * the previous target is kept, so a stray or hostile env value can never
+ * redirect the tap to an arbitrary path. Returns 1 if accepted. */
+int a_tap_set_target(const char *path)
+{
+    if (!path) return 0;
+    static const char pre[] = "/dev/ttyS";
+    ausize i = 0;
+    for (; pre[i]; i++) if (path[i] != pre[i]) return 0;   /* prefix must match */
+    if (path[i] < '0' || path[i] > '9') return 0;          /* at least one digit */
+    ausize n = i;
+    while (path[n] >= '0' && path[n] <= '9') n++;
+    if (path[n] != 0) return 0;                            /* nothing may follow */
+    if (n >= sizeof a_tap_target_buf) return 0;            /* bounded copy */
+    a_memcpy(a_tap_target_buf, path, n);
+    a_tap_target_buf[n] = 0;
+    a_tap_active_target = a_tap_target_buf;
+    return 1;
+}
+
 int a_tap_path_is_target(const char *path)
 {
-    return path && a_streq(path, A_TAP_TTY_PATH);
+    return path && a_streq(path, a_tap_active_target);
 }
 
 void a_tap_note_open(a_tap_fds *t, int fd, const char *path)
