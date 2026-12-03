@@ -67,6 +67,20 @@ static void gps_from_payload(a_crsf_parser *p, au8 addr, const au8 *pl)
     p->gps_updates++;
 }
 
+static void attitude_from_payload(a_crsf_parser *p, au8 addr, const au8 *pl)
+{
+    /* CRSF ATTITUDE payload, 6 bytes, big-endian signed int16, radians * 1e4. */
+    p->att_frames++;
+    p->att.pitch_rad_e4 = a_sbe16(pl);
+    p->att.roll_rad_e4  = a_sbe16(pl + 2);
+    p->att.yaw_rad_e4   = a_sbe16(pl + 4);
+    as32 cd = (as32)p->att.yaw_rad_e4 * 18000 / 31416;
+    cd %= 36000; if (cd < 0) cd += 36000;
+    p->att.yaw_cd = (au16)cd;
+    p->att.addr = addr;
+    p->att_updates++;
+}
+
 /* Unpack 16 x 11-bit little-endian channels from the 22-byte RC_CHANNELS_PACKED
  * payload. Mirrors runtime/caddx_crsf.py decode_channels exactly: a rolling LSB-first
  * bit accumulator, 176 bits = 22 bytes consumed, 11 bits per channel, masked to 0x7FF.
@@ -143,6 +157,8 @@ static void parse_buffered(a_crsf_parser *p)
          * channel bytes sit at buf+i+3 (after addr, len, type). */
         else if (p->buf[i + 2] == A_CRSF_TYPE_RC_CHANNELS && L >= 24)
             rc_from_payload(p, addr, p->buf + i + 3);
+        else if (p->buf[i + 2] == A_CRSF_TYPE_ATTITUDE && L >= 8)
+            attitude_from_payload(p, addr, p->buf + i + 3);
 
         i += 2 + L;
         consumed = i;

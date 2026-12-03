@@ -103,6 +103,7 @@ static inline as32 a_sle32(const au8*p){return (as32)a_le32(p);}
 static inline au16 a_be16(const au8*p){return (au16)(((au16)p[0]<<8)|(au16)p[1]);}
 static inline au32 a_be32(const au8*p){return ((au32)p[0]<<24)|((au32)p[1]<<16)|((au32)p[2]<<8)|(au32)p[3];}
 static inline as32 a_sbe32(const au8*p){return (as32)a_be32(p);}
+static inline as16 a_sbe16(const au8*p){return (as16)a_be16(p);}
 static inline float a_lef32(const au8*p){union{au32 u;float f;}v; v.u=a_le32(p); return v.f;}
 
 #endif /* ASCENT_TYPES_H */
