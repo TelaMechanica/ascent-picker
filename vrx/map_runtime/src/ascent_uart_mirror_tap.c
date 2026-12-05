@@ -243,6 +243,11 @@ static void tap_init(void)
 #ifdef ASCENT_NATIVE_UART
     if(!native_ground_process())return;
 #endif
+    /* One-time RC-UART path override so a single build serves MAX (ttyS2,
+     * default) and the VRX Pro (ttyS0). Validated and compare-only; a bad or
+     * absent value keeps the compile-time default. */
+    { const char *port = getenv("ASCENT_TAP_PORT");
+      if (port && port[0]) a_tap_set_target(port); }
     ring_attach();
     capture_open();
     raw_write(2, msg, sizeof(msg) - 1);
@@ -290,7 +295,7 @@ static int is_target(int fd)
     a_tap_note_probe(&FDS, fd, hit);
     err_set(saved);
     if (hit) {
-        static const char m[] = "ASCENT UART TAP target " A_TAP_TTY_PATH " acquired\n";
+        static const char m[] = "ASCENT UART TAP target acquired\n";
         raw_write(2, m, sizeof(m) - 1);
     }
     return hit;
