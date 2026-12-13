@@ -57,6 +57,37 @@ def max_bundle_digests(bundle, *, sha256=MAX_BUNDLE_SHA256):
         return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in paths.items()}
 
 
+def _private_mapping():
+    # After Service Mode promotes the UART mirror, Linux may still print the
+    # original Picker path (even with " (deleted)") until Ground exits. Match
+    # the actual mapped device and inode against the pinned shared file.
+    return rf"""
+        maps=/proc/$pid/maps
+        shared=/usrdata/ascent/widget-deps-v1/libascent_uart_mirror_tap.so
+        if grep -Fq {ROOT}/libascent_frame_overlay.so "$maps"; then mapped=yes
+        else test "$?" -eq 1
+        fi
+        if grep -Fq {ROOT}/libascent_uart_mirror_tap.so "$maps"; then
+            if [ "$(readlink -f "$shared")" = "$shared" ] && [ -f "$shared" ] &&
+               [ "$(sha256sum "$shared" | cut -d' ' -f1)" = {MAX_PAYLOAD_DIGESTS['libascent_uart_mirror_tap.so']} ] &&
+               grep -Fq "LD_PRELOAD=$shared nice -n -6 /ar8030soc/ar_ldy_gnd" /etc/init.d/S99ar8030 &&
+               meta=$(stat -c '%d %i' "$shared") &&
+               awk -v meta="$meta" -v old="{ROOT}/libascent_uart_mirror_tap.so" '
+                 BEGIN {{
+                   split(meta,m," ")
+                   dev=sprintf("%02x:%02x",int(m[1]/256)%4096,m[1]%256+int(m[1]/1048576)*256)
+                 }}
+                 index($0,old) {{
+                   seen++
+                   if ($4!=dev || "i"$5!="i"m[2] || $6!=old) bad=1
+                 }}
+                 END {{exit (!seen || bad)}}' "$maps"; then :
+            else mapped=yes
+            fi
+        else test "$?" -eq 1
+        fi"""
+
+
 def removal_status(session):
     """Read Picker ownership, active mappings, and the receiver's runtime state."""
     names = ' '.join(FILES)
@@ -100,10 +131,7 @@ def removal_status(session):
             if [ ! -d "/proc/$pid" ]; then continue; fi
             exit 7
         fi
-        if grep -Fq -e {ROOT}/libascent_uart_mirror_tap.so \
-                    -e {ROOT}/libascent_frame_overlay.so "/proc/$pid/maps"; then mapped=yes
-        else test "$?" -eq 1
-        fi
+        {_private_mapping()}
     done
     printf 'running %s\nmapped %s\nstartup %s\nPICKER_INVENTORY_COMPLETE\n' "$running" "$mapped" "$startup"
     """
@@ -259,10 +287,9 @@ def _unload_command(*, probe=False):
             if [ ! -d "/proc/$pid" ]; then continue; fi
             exit 7
         fi
-        if grep -Fq -e {ROOT}/libascent_uart_mirror_tap.so \
-                    -e {ROOT}/libascent_frame_overlay.so "/proc/$pid/maps"; then exit 7
-        else test "$?" -eq 1
-        fi
+        mapped=no
+        {_private_mapping()}
+        test "$mapped" = no
     done
     pids=$(pidof ascent_picker_rt ascent_picker_overlay) || test "$?" -eq 1
     for pid in $pids; do

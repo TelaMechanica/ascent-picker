@@ -393,6 +393,44 @@ class DeployHonesty(ReceiverAdapterBase):
                 self.assertEqual(result["reason"], reason)
                 self.assertEqual(result["effects"], "NONE")
 
+    def test_shared_tap_requires_the_actual_mapped_inode_and_verified_hook(self):
+        import mmap
+        import picker_deploy as deploy
+
+        with tempfile.TemporaryDirectory() as tmp:
+            name = 'libascent_uart_mirror_tap.so'
+            root = Path(tmp) / 'picker'
+            root.mkdir()
+            old = root / name
+            old.write_bytes(b'fixture')
+            shared = Path(tmp) / name
+            init = Path(tmp) / 'init'
+            init.write_text(f'LD_PRELOAD={shared} nice -n -6 /ar8030soc/ar_ldy_gnd\n')
+            with patch.multiple(deploy, ROOT=str(root),
+                                MAX_PAYLOAD_DIGESTS={name: hashlib.sha256(old.read_bytes()).hexdigest()}):
+                command = deploy._private_mapping().replace('/usrdata/ascent/widget-deps-v1', tmp)
+                command = command.replace('/etc/init.d/S99ar8030', str(init))
+            def blocked():
+                script = f'set -e; mapped=no; pid={os.getpid()}; ' + command + '\necho "$mapped"'
+                return subprocess.check_output(['sh', '-c', script], text=True).strip() == 'yes'
+            with old.open('rb') as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ):
+                self.assertTrue(blocked())
+                shared.write_bytes(old.read_bytes())
+                self.assertTrue(blocked())
+                shared.unlink()
+                os.link(old, shared)
+                self.assertFalse(blocked())
+                old.unlink()
+                self.assertFalse(blocked())
+                old.write_bytes(b'new copy')
+                self.assertFalse(blocked())
+                overlay = root / 'libascent_frame_overlay.so'
+                overlay.write_bytes(b'overlay')
+                with overlay.open('rb') as display, mmap.mmap(display.fileno(), 0, access=mmap.ACCESS_READ):
+                    self.assertTrue(blocked())
+                init.write_text('missing hook')
+                self.assertTrue(blocked())
+
     def test_picker_unload_shell_keeps_vendor_startup_and_removes_verified_owned_files(self):
         import picker_deploy
 
