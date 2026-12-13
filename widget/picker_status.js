@@ -61,5 +61,24 @@ function cellCountMismatch(projection,runtime){
     Number.isInteger(projection.active_valid_count) && runtime &&
     Number.isInteger(runtime.active) && projection.active_valid_count!==runtime.active);
 }
-root.AscentPickerStatus=Object.freeze({outcomeMessage,currentMessage,cellCountMismatch});
+// Capability flags can restrict existing controls. A profile never grants access.
+function pickerCapabilities(report) {
+  const legacy = !!report && !Object.hasOwn(report, 'runtime_capabilities');
+  const doc = report?.runtime_capabilities;
+  const session = doc?.receiver_session;
+  const valid = doc?.schema === 'ascent.widget.runtime-capabilities.v1'
+    && typeof session?.receiver_id === 'string' && !!session.receiver_id
+    && typeof session?.boot_id === 'string' && !!session.boot_id;
+  const available = key => legacy || (valid && doc.operations?.[key]?.available === true);
+  const profile = doc?.receiver_profile;
+  let label = '';
+  if (valid && profile?.status === 'matched'
+      && [profile.family, profile.definition_id, profile.definition_revision].every(
+        v => typeof v === 'string' && v.length > 0)
+      && (profile.variant == null || (typeof profile.variant === 'string' && profile.variant))) {
+    label = [profile.family, profile.variant].filter(Boolean).join(' ').toUpperCase();
+  }
+  return {label, select: available('picker.select'), apply: available('picker.config.apply')};
+}
+root.AscentPickerStatus=Object.freeze({pickerCapabilities,outcomeMessage,currentMessage,cellCountMismatch});
 })(globalThis);

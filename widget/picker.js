@@ -141,7 +141,8 @@ function renderPicker() {
   const projectionKnown = !!(proj && proj.receiver && proj.receiver.connected === true && typeof proj.enabled === 'boolean');
   const pickerDisabled = !d.runtime || !d.runtime.enabled || !!d.runtime.faulted || !projectionKnown || proj.enabled === false;
   const cellCountMismatch = globalThis.AscentPickerStatus.cellCountMismatch(proj, d.runtime);
-  const selectBlocked = gateBusy || pickerDisabled || cellCountMismatch || !!state.pickerSaving;
+  const capabilities = globalThis.AscentPickerStatus.pickerCapabilities(d);
+  const selectBlocked = !capabilities.select || gateBusy || pickerDisabled || cellCountMismatch || !!state.pickerSaving;
 
   out += panel('PICKER',
     `<p class="muted">Choose which aircraft VTX the goggles follow. Switching is a `
@@ -158,10 +159,11 @@ function renderPicker() {
   out += pickerRcSourcePanel(d.rc_source);
   out += '<p class="muted">Picker switching uses VRX-local RC/PWM. Host HID does not switch Picker.</p>';
   out += '<p class="muted">The RC table below describes saved configuration on this computer. It takes effect on the receiver only after Apply succeeds.</p>';
+  if (capabilities.label) out += kv('Receiver profile', val(capabilities.label), false);
   out += pickerActivationPanel(proj);
   out += kv('Receiver active cells', d.runtime ? val(String(d.runtime.active), cellCountMismatch ? 'warnc' : '') : val('unknown', 'muted'), false);
   out += `<div class="toolbar"><button class="secondary" id="pickerApplyRuntime"`
-    + `${(state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
+    + `${(!capabilities.apply || state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
   if (state.pickerSaving) out += '<p class="muted">Saving configuration on this computer… Receiver Apply waits for this save.</p>';
   if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
   if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
@@ -388,8 +390,11 @@ function pickerSaveCfg(cfg) {
 }
 
 function bindPicker() {
+  const rendered = state.picker;
+  const permitted = key => rendered === state.picker
+    && globalThis.AscentPickerStatus.pickerCapabilities(rendered)[key];
   $('#pickerApplyRuntime')?.addEventListener('click', async () => {
-    if (state.pickerSaving) return;
+    if (state.pickerSaving || !permitted('apply')) return;
     if (!confirm('Apply receiver config? RC position changes can release the current video link.')) return;
     let r;
     try {
@@ -456,6 +461,7 @@ function bindPicker() {
     cfg.binding.channel = Math.max(1, Math.min(16, +e.target.value || 1)); pickerSaveCfg(cfg);
   });
   $$('button[data-select-cell]').forEach(el => el.addEventListener('click', async () => {
+    if (el.disabled || !permitted('select')) return;
     const slot = +el.dataset.selectCell;
     const who = el.dataset.selectName || 'the selected VTX';
     if (!confirm('Switch to ' + who + '?\n\nConfirm ' + who + ' is POWERED ON. '
