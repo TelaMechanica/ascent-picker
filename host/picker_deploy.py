@@ -71,17 +71,29 @@ def _private_mapping():
             if [ "$(readlink -f "$shared")" = "$shared" ] && [ -f "$shared" ] &&
                [ "$(sha256sum "$shared" | cut -d' ' -f1)" = {MAX_PAYLOAD_DIGESTS['libascent_uart_mirror_tap.so']} ] &&
                grep -Fq "LD_PRELOAD=$shared nice -n -6 /ar8030soc/ar_ldy_gnd" /etc/init.d/S99ar8030 &&
-               meta=$(stat -c '%d %i' "$shared") &&
-               awk -v meta="$meta" -v old="{ROOT}/libascent_uart_mirror_tap.so" '
-                 BEGIN {{
-                   split(meta,m," ")
-                   dev=sprintf("%02x:%02x",int(m[1]/256)%4096,m[1]%256+int(m[1]/1048576)*256)
-                 }}
-                 index($0,old) {{
-                   seen++
-                   if ($4!=dev || "i"$5!="i"m[2] || $6!=old) bad=1
-                 }}
-                 END {{exit (!seen || bad)}}' "$maps"; then :
+               {{ if command -v stat >/dev/null; then
+                   meta=$(stat -c '%d %i' "$shared") &&
+                   awk -v meta="$meta" -v old="{ROOT}/libascent_uart_mirror_tap.so" '
+                     BEGIN {{
+                       split(meta,m," ")
+                       dev=sprintf("%02x:%02x",int(m[1]/256)%4096,m[1]%256+int(m[1]/1048576)*256)
+                     }}
+                     index($0,old) {{
+                       seen++
+                       if ($4!=dev || "i"$5!="i"m[2] || $6!=old) bad=1
+                     }}
+                     END {{exit (!seen || bad)}}' "$maps"
+               else
+                   ranges=$(awk -v old="{ROOT}/libascent_uart_mirror_tap.so" '
+                      index($0,old) {{
+                        if ($6!=old || $1 !~ /^[0-9a-f]+-[0-9a-f]+$/) exit 7
+                        print $1
+                      }}' "$maps") && [ -n "$ranges" ] && (
+                       for range in $ranges; do
+                           test "$shared" -ef "/proc/$pid/map_files/$range" || exit 7
+                       done
+                   )
+               fi; }}; then :
             else mapped=yes
             fi
         else test "$?" -eq 1

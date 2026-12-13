@@ -393,6 +393,36 @@ class DeployHonesty(ReceiverAdapterBase):
                 self.assertEqual(result["reason"], reason)
                 self.assertEqual(result["effects"], "NONE")
 
+    def test_receiver_without_stat_checks_every_kernel_mapping(self):
+        import picker_deploy as deploy
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            shared = directory / deploy.FILES[2]
+            shared.write_bytes(b'fixture')
+            init = directory / 'init'
+            init.write_text(f'LD_PRELOAD={shared} nice -n -6 /ar8030soc/ar_ldy_gnd\n')
+            process = directory / 'proc/1'
+            entries = process / 'map_files'
+            entries.mkdir(parents=True)
+            mapped = f'{deploy.ROOT}/{shared.name} (deleted)'
+            (process / 'maps').write_text(''.join(
+                f'{span} r--p 00000000 00:01 1 {mapped}\n' for span in ('a-b', 'b-c')))
+            with patch.object(deploy, 'MAX_PAYLOAD_DIGESTS', {shared.name: hashlib.sha256(b'fixture').hexdigest()}):
+                check = deploy._private_mapping().replace('/usrdata/ascent/widget-deps-v1', tmp)
+            check = check.replace('/etc/init.d/S99ar8030', str(init)).replace('/proc/', tmp + '/proc/')
+            check = check.replace('command -v stat', 'command -v fixture_stat_absent')
+            def blocked():
+                script = 'set -e; mapped=no; pid=1; ' + check + '\necho "$mapped"'
+                return subprocess.check_output(['sh', '-c', script], text=True).strip() == 'yes'
+            os.link(shared, entries / 'a-b')
+            self.assertTrue(blocked())
+            (entries / 'b-c').write_bytes(b'fixture')
+            self.assertTrue(blocked())
+            (entries / 'b-c').unlink()
+            os.link(shared, entries / 'b-c')
+            self.assertFalse(blocked())
+
     def test_shared_tap_requires_the_actual_mapped_inode_and_verified_hook(self):
         import mmap
         import picker_deploy as deploy
