@@ -29,7 +29,6 @@ parent closes stdin, for an embedder that owns the process lifetime.
 The **configuration surface is fully offline**. With no receiver connected you
 can still:
 
-- accept the switch-release acknowledgement,
 - assign aircraft VTXs to bar cells (by nickname or exact BB ID),
 - choose the glyph style, bar theme, configured-choice count and RC input
   settings, and

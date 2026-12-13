@@ -54,7 +54,6 @@ GET_ROUTES = {
 # POST routes -> (callable taking (body, receiver)). All take the single-flight lock.
 POST_ROUTES = {
     "/api/picker/save": picker_app.save,
-    "/api/picker/ack": picker_app.ack,
     "/api/picker/select": picker_app.select,
     "/api/picker/config/apply": picker_app.config_apply,
     "/api/picker/deploy": picker_app.deploy,

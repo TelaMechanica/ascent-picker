@@ -76,7 +76,7 @@ class PickerHostBase(unittest.TestCase):
 
     def _save(self, patch):
         # The UI always saves the full cloned config; mirror that so a partial
-        # change never drops the stored acknowledgement or other fields.
+        # change never drops other stored fields.
         cfg = picker_store.load().to_dict()
         for key, value in patch.items():
             if isinstance(value, dict) and isinstance(cfg.get(key), dict):
@@ -108,9 +108,14 @@ class OfflineConfigSurface(PickerHostBase):
         self.assertIsNone(doc["runtime_reason"])
         self.assertNotIn("config_digest", doc)
 
-    def test_ack_and_save_round_trip_through_the_local_store(self):
-        picker_app.ack({"acknowledged": True}, None)
-        self.assertTrue(picker_store.load().acknowledged)
+    def test_old_ack_field_is_ignored_without_changing_saved_settings(self):
+        saved = cp.PickerConfig(park_enabled=False).to_dict()
+        self.assertNotIn("acknowledged", saved)
+        for old in (True, False):
+            restored = cp.PickerConfig.from_dict(dict(saved, acknowledged=old))
+            self.assertEqual(restored.to_dict(), saved)
+
+    def test_save_round_trip_through_the_local_store(self):
         doc = picker_app.save({"layout": {"cells": 4}}, None)
         self.assertEqual(doc["config"]["layout"]["cells"], 4)
         self.assertEqual(picker_store.load().layout.cells, 4)
@@ -169,40 +174,28 @@ class ReceiverGating(PickerHostBase):
         self.assertEqual(picker_app.rc_control({}, None)["code"], "DEVICE_OWNED")
 
     def test_config_apply_without_receiver_reports_it_rather_than_pretending(self):
-        picker_app.ack({"acknowledged": True}, None)
         out = picker_app.config_apply({}, None)
         self.assertFalse(out["ok"])
         self.assertEqual(out["reason"], picker_app.NO_RECEIVER)
 
 
 class SelectResolution(PickerHostBase):
-    def _ack(self):
-        picker_app.ack({"acknowledged": True}, None)
-
-    def test_select_requires_the_acknowledgement_first(self):
-        out = picker_app.select({"slot": 0, "target_powered": True}, None)
-        self.assertEqual(out["refusal"]["code"], "NOT_ACKNOWLEDGED")
-
     def test_select_refuses_an_empty_slot(self):
-        self._ack()
         out = picker_app.select({"slot": 0, "target_powered": True}, None)
         self.assertEqual(out["refusal"]["code"], "EMPTY_SLOT")
 
     def test_select_hard_rule_requires_confirmed_target_power(self):
-        self._ack()
         self._save({"hopper": {"slots": [bbid(1)]}})
         out = picker_app.select({"slot": 0}, None)
         self.assertEqual(out["refusal"]["code"], "TARGET_POWER_UNCONFIRMED")
 
     def test_select_resolves_slot_but_needs_a_receiver_to_dispatch(self):
-        self._ack()
         self._save({"hopper": {"slots": [bbid(1)]}})
         out = picker_app.select({"slot": 0, "target_powered": True}, None)
         self.assertEqual(out["outcome"], "receiver_required")
         self.assertEqual(out["target"], bbid(1))
 
     def test_nickname_resolves_host_side_and_fails_closed_when_ambiguous(self):
-        self._ack()
         self._write_fleet([
             {"bb_id": bbid(1), "nickname": "Twin", "kind": "aircraft_vtx"},
             {"bb_id": bbid(2), "nickname": "Twin", "kind": "aircraft_vtx"},
@@ -211,14 +204,12 @@ class SelectResolution(PickerHostBase):
         self.assertEqual(out["refusal"]["code"], "NICKNAME_UNRESOLVED")
 
     def test_nickname_resolves_to_exact_bbid_then_needs_a_receiver(self):
-        self._ack()
         self._write_fleet([{"bb_id": bbid(3), "nickname": "Solo", "kind": "aircraft_vtx"}])
         out = picker_app.select({"nickname": "Solo", "target_powered": True}, None)
         self.assertEqual(out["outcome"], "receiver_required")
         self.assertEqual(out["target"], bbid(3))
 
     def test_explicit_bad_bbid_is_refused(self):
-        self._ack()
         out = picker_app.select({"target_bb_id": "not-a-bbid", "target_powered": True}, None)
         self.assertEqual(out["outcome"], "refused")
         self.assertEqual(out["effects"], "NONE")
@@ -226,7 +217,6 @@ class SelectResolution(PickerHostBase):
 
 class WiredReceiverPaths(PickerHostBase):
     def test_wired_receiver_drives_document_projection_and_select(self):
-        picker_app.ack({"acknowledged": True}, None)
         self._save({"hopper": {"slots": [bbid(1), bbid(2)]},
                     "layout": {"cells": 2}})
         rx = FakeReceiver([bbid(1), bbid(2)])
@@ -245,7 +235,6 @@ class WiredReceiverPaths(PickerHostBase):
         self.assertEqual(rx.last_request, bbid(1))
 
     def test_a_cell_not_in_the_receiver_fleet_is_not_active_valid(self):
-        picker_app.ack({"acknowledged": True}, None)
         self._save({"hopper": {"slots": [bbid(1), bbid(2)]},
                     "layout": {"cells": 2}})
         rx = FakeReceiver([bbid(1)])  # only one of the two configured is a member

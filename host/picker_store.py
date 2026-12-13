@@ -2,8 +2,8 @@
 
 One JSON document under `local_settings.config_root()`, written atomically, in the
 same shape as `widget_layout_store` so the two read alike. This is NOT deployment:
-saving writes a file on the laptop. The hopper cells, the input binding, the bar
-appearance and the acknowledgement live here; nothing here reaches a receiver.
+saving writes a file on the laptop. The hopper cells, the input binding and the bar
+appearance live here; nothing here reaches a receiver.
 Legacy layout.geometry is retained verbatim as historical data, never authored
 here. Widget Layout owns placement. No normalized-coordinate conversion occurs.
 
@@ -48,7 +48,7 @@ def _read_document() -> dict | None:
 
 
 def load() -> cp.PickerConfig:
-    """Return the stored config, or a safe default (inert: not acknowledged)."""
+    """Return the stored config, or a default configuration."""
     doc = _read_document()
     if not doc or doc.get("schema") != SCHEMA:
         return cp.PickerConfig()

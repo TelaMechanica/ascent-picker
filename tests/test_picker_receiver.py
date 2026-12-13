@@ -206,7 +206,6 @@ class WiredEndToEnd(ReceiverAdapterBase):
     """The same picker_app logic the offline tests drive, now over a transport."""
 
     def _ack_and_configure(self):
-        picker_app.ack({"acknowledged": True}, None)
         self._save({"hopper": {"slots": [bbid(1), bbid(2)]},
                     "layout": {"cells": 2}})
 

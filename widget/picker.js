@@ -91,7 +91,7 @@ function pickerOperationAvailable(document, id) {
 
 async function pollPickerRuntime() {
   const current = state.picker;
-  if (!current?.acknowledged || document.hidden || state.pickerLoading || state.pickerSaving ||
+  if (!current || document.hidden || state.pickerLoading || state.pickerSaving ||
       state.pickerSelecting || state.pickerRuntimePolling || state.pickerDiscoverLoading ||
       state.pickerProjectionLoading || document.activeElement?.matches?.('#content input, #content select, #content textarea')) return;
   state.pickerRuntimePolling = true;
@@ -195,7 +195,7 @@ function renderPicker() {
   if (!d) { $('#status').hidden = false; $('#status').textContent = 'Loading Picker…'; $('#content').hidden = true; return; }
   if (d.error) { showContent(notice(d.error, 'error')); return; }
 
-  const cfg = d.config || {}, layout = cfg.layout || {}, ack = !!d.acknowledged;
+  const cfg = d.config || {}, layout = cfg.layout || {};
   const opts = d.fleet_options || [], cells = d.cells || [];
   const gate = d.switch_gate || {};
   const gateBusy = !!(state.pickerSelecting || gate.in_flight || (d.runtime && d.runtime.busy));
@@ -208,9 +208,6 @@ function renderPicker() {
   out += panel('PICKER',
     `<p class="muted">Choose which aircraft VTX the goggles follow. Switching is a `
     + `deliberate release of the active video link — a pilot action under your responsibility.</p>`
-    + `<label class="switch-row picker-acknowledgement"><span>I understand switching VTX releases the current `
-    + `video link, and accept responsibility</span>`
-    + `<input type="checkbox" id="pickerAck"${ack ? ' checked' : ''}><i></i></label>`
     + `<p class="muted">Before a drone can be picked — it must be enrolled under MANAGE FLEET `
     + `in Ascent Control and be in the connected receiver’s fleet (bound to this VRX). An aircraft `
     + `that is not in this receiver’s fleet will not appear here and cannot be selected.</p>`);
@@ -218,10 +215,6 @@ function renderPicker() {
   const capabilities = globalThis.AscentPickerStatus.pickerCapabilities(d);
   if (capabilities.label) out += kv('Receiver profile', val(capabilities.label), false);
   out += pickerDiscoveryPanel(state.pickerDiscover);
-  if (!ack) {
-    out += '<p class="muted">Accept the acknowledgement to configure the Picker.</p>';
-    showContent(out); bindPicker(); return;
-  }
 
   out += pickerRcSourcePanel(d.rc_source);
   out += '<p class="muted">Picker switching uses VRX-local RC/PWM. Host HID does not switch Picker.</p>';
@@ -483,7 +476,6 @@ function bindPicker() {
     state.pickerSaving = false;
     state.picker = null; render();
   });
-  $('#pickerAck')?.addEventListener('change', e => pickerPost('/api/picker/ack', { acknowledged: e.target.checked }));
   $$('select[data-cell]').forEach(el => el.addEventListener('change', () => {
     const cfg = pickerCfgClone(); cfg.hopper = cfg.hopper || { slots: [] };
     const s = cfg.hopper.slots || []; const i = +el.dataset.cell;

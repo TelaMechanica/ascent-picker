@@ -411,7 +411,7 @@ class PickerLayout:
 class PickerConfig:
     """The persisted Picker configuration."""
 
-    def __init__(self, *, acknowledged: bool = False, park_enabled: bool = True,
+    def __init__(self, *, park_enabled: bool = True,
                  ground_only: bool = False, arm_delay_s: float = DEFAULT_ARM_DELAY_S,
                  connect_timeout_s: float = DEFAULT_CONNECT_TIMEOUT_S,
                  acquire_window_s: float = DEFAULT_ACQUIRE_WINDOW_S,
@@ -422,7 +422,6 @@ class PickerConfig:
                  firmware_sha: str | None = None,
                  binding: InputBinding | None = None, hopper: Hopper | None = None,
                  layout: PickerLayout | None = None, cell_icons: list | None = None):
-        self.acknowledged = bool(acknowledged)
         self.park_enabled = bool(park_enabled)
         self.ground_only = bool(ground_only)
         self.arm_delay_s = max(0.0, float(arm_delay_s))
@@ -456,7 +455,7 @@ class PickerConfig:
 
     def to_dict(self) -> dict:
         return {
-            "acknowledged": self.acknowledged, "park_enabled": self.park_enabled,
+            "park_enabled": self.park_enabled,
             "ground_only": self.ground_only, "arm_delay_s": self.arm_delay_s,
             "connect_timeout_s": self.connect_timeout_s,
             "acquire_window_s": self.acquire_window_s,
@@ -472,8 +471,7 @@ class PickerConfig:
     @classmethod
     def from_dict(cls, d: dict) -> "PickerConfig":
         d = d or {}
-        return cls(acknowledged=d.get("acknowledged", False),
-                   park_enabled=d.get("park_enabled", True),
+        return cls(park_enabled=d.get("park_enabled", True),
                    ground_only=d.get("ground_only", False),
                    arm_delay_s=d.get("arm_delay_s", DEFAULT_ARM_DELAY_S),
                    connect_timeout_s=d.get("connect_timeout_s", DEFAULT_CONNECT_TIMEOUT_S),

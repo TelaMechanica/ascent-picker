@@ -63,7 +63,6 @@ def build_document(*, config: cp.PickerConfig, candidates, fleet_entries,
     refusals = config.hopper.validate_against(cand) if cand else []
     return {
         "schema": picker_store.SCHEMA,
-        "acknowledged": config.acknowledged,
         "config": config.to_dict(),
         "cells": cells,
         "fleet_options": options,

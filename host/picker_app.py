@@ -132,14 +132,6 @@ def save(body, receiver: Receiver | None = None) -> dict:
     return document(receiver)
 
 
-def ack(body, receiver: Receiver | None = None) -> dict:
-    """POST /api/picker/ack -- set the acknowledgement that activates the Picker."""
-    cfg = picker_store.load()
-    cfg.acknowledged = bool((body or {}).get("acknowledged"))
-    picker_store.save(cfg)
-    return document(receiver)
-
-
 def _configured_cells(config=None):
     cfg = config if config is not None else picker_store.load()
     nick = _nick_by_bb()
@@ -253,7 +245,7 @@ def config_apply(body, receiver: Receiver | None = None) -> dict:
     if receiver is None:
         return {"ok": False, "reason": NO_RECEIVER}
     cfg = picker_store.load()
-    rc_enabled = cfg.binding.enabled and cfg.binding.mode == "bands" and cfg.acknowledged
+    rc_enabled = cfg.binding.enabled and cfg.binding.mode == "bands"
     if cfg.binding.enabled and cfg.binding.mode not in (None, "bands"):
         return {"ok": False,
                 "reason": "receiver RC supports evenly divided PWM cells; select Switch mode"}
@@ -310,10 +302,6 @@ def select(body, receiver: Receiver | None = None) -> dict:
     """
     body = body or {}
     cfg = picker_store.load()
-    if not cfg.acknowledged:
-        return {"ok": False, "outcome": "refused", "effects": "NONE",
-                "refusal": {"code": "NOT_ACKNOWLEDGED",
-                            "message": "accept the Picker acknowledgement first"}}
     target, refusal = _resolve_target(body, cfg)
     if refusal is not None:
         return {"ok": False, "outcome": "refused", "effects": "NONE", "refusal": refusal}

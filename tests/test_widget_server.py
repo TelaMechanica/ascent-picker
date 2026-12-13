@@ -78,20 +78,20 @@ class WidgetServerContract(unittest.TestCase):
         self.assertFalse(proj["receiver"]["connected"])
 
     def test_post_rejects_a_missing_or_foreign_origin(self):
-        self.assertEqual(self._post("/api/picker/ack", {"acknowledged": True})[0], 403)
-        self.assertEqual(self._post("/api/picker/ack", {"acknowledged": True},
+        self.assertEqual(self._post("/api/picker/save", {})[0], 403)
+        self.assertEqual(self._post("/api/picker/save", {},
                                     origin="http://evil.example")[0], 403)
 
     def test_post_requires_json_content_type(self):
-        self.assertEqual(self._post("/api/picker/ack", {},
+        self.assertEqual(self._post("/api/picker/save", {},
                                     origin=f"http://{self.authority}",
                                     ctype="text/plain")[0], 415)
 
-    def test_ack_persists_with_a_valid_origin(self):
-        status, body = self._post("/api/picker/ack", {"acknowledged": True},
-                                  origin=f"http://{self.authority}")
+    def test_first_use_needs_no_ack_route(self):
+        self.assertEqual(self._post("/api/picker/ack", {}, origin=f"http://{self.authority}")[0], 404)
+        status, body = self._get("/api/picker")
         self.assertEqual(status, 200)
-        self.assertTrue(json.loads(body)["acknowledged"])
+        self.assertNotIn("acknowledged", json.loads(body))
 
     def test_unknown_route_is_404(self):
         self.assertEqual(self._get("/api/nope")[0], 404)
