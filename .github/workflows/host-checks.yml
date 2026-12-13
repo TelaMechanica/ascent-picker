@@ -43,6 +43,7 @@ jobs:
           node --check widget/picker.js
           node --check widget/picker_status.js
           node tests/picker_capabilities.cjs
+          node public-sdk/tests/widget_picker_session.cjs .
       - name: Native runtime sanitizer suites
         run: python3 -I run_host_checks.py --output "$RUNNER_TEMP/picker-host-checks"
       - name: Verify deterministic archives and public SDK preview
