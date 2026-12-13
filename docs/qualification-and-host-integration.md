@@ -59,7 +59,7 @@ over the built archives). A clean scan is evidence, not an exhaustive review.
 
 The standalone local endpoint `GET /api/picker/removal-status` reads the
 installed payload, startup attachment, running Picker processes, and mapped
-Picker libraries. It recognizes the exact reviewed MAX 1.2.1 payload even if
+Picker libraries. It recognizes the exact reviewed Ascent VRX Max 1.2.1 payload even if
 its ZIP has been removed from the PC. When Picker is running, the preflight
 requires a receiver-owned quiescence observation before considering removal.
 
@@ -67,7 +67,7 @@ A library still mapped by GlassesUI or the Ground process is reported as in
 use. A shared native runtime is reported separately.
 
 The standalone `POST /api/picker/unload` with an empty JSON object supports a
-verified independent MAX installation with detached libraries. It obtains
+verified independent Ascent VRX Max installation with detached libraries. It obtains
 the receiver-owned quiescence reply if Picker is running, removes the exact
 Picker startup hook and payload, then verifies the result. Busy, faulted,
 shared, mapped, and unverified installations are refused. Other widgets'

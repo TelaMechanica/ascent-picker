@@ -57,12 +57,12 @@ Build the standalone bundle (deterministic) with
 
 | Receiver | Implementation and package status |
 | --- | --- |
-| VRX MAX | The standalone build and archive recipe is below. On-device qualification of the standalone archive and its Widget Manager lifecycle is pending. |
-| Classic VRX | The repository includes the Classic-specific pair release and explicit peer selection path and build/package recipes. Standalone Classic Widget Manager packaging and lifecycle validation are pending. |
+| Ascent VRX Max | The standalone build and archive recipe is below. On-device qualification of the standalone archive and its Widget Manager lifecycle is pending. |
+| Ascent VRX | The repository includes the Ascent VRX-specific pair release and explicit peer selection path and build/package recipes. Standalone Ascent VRX Widget Manager packaging and lifecycle validation are pending. |
 
 Receiver binaries are hash-pinned and are not committed.
 
-### MAX receiver build
+### Ascent VRX Max receiver build
 
 With AArch64 GCC and binutils installed, build into a separate directory and
 create the archive and its digest inventory:
@@ -72,13 +72,13 @@ sh receiver/build-max.sh /tmp/picker-max-build
 python3 receiver/package-max.py /tmp/picker-max-build /tmp/picker-max.zip
 ```
 
-This is the MAX runtime and startup package. Receiver installation, update and
+This is the Ascent VRX Max runtime and startup package. Receiver installation, update and
 rollback require the approved Widget Manager release inventory and qualification.
 
-### Classic VRX owner build
+### Ascent VRX owner build
 
-This recipe targets the Classic Gnd485 receiver on Ground 19.2.14. It enables
-the Classic pair-release and explicit-peer switching path and links against the
+This recipe targets the Ascent VRX Gnd485 receiver on Ground 19.2.14. It enables
+the Ascent VRX pair-release and explicit-peer switching path and links against the
 exact libc for that profile. Supply that libc from your own authorized copy.
 
 ```sh
@@ -86,5 +86,5 @@ python3 receiver/build-classic.py --libc /path/to/libc-2.25.so --output /tmp/pic
 python3 receiver/package-classic.py /tmp/picker-classic-owner /tmp/picker-classic.zip
 ```
 
-The build produces `ascent_picker_rt` and a digest receipt. Use the Classic
-recipe only for the specified profile. The MAX archive is for VRX MAX.
+The build produces `ascent_picker_rt` and a digest receipt. Use the Ascent VRX
+recipe only for the specified profile. Use the separate archive for Ascent VRX Max.

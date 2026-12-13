@@ -74,6 +74,6 @@ never deploy). A missing or malformed file simply yields no options.
 
 ## Receiver runtime
 
-The VRX runtime and its MAX packaging live in `vrx/map_runtime/` and `receiver/`.
+The VRX runtime and its Ascent VRX Max packaging live in `vrx/map_runtime/` and `receiver/`.
 Receiver binaries are hash-pinned and are **not** committed; build them with the
-receiver build/package scripts. See the README for the MAX and Classic recipes.
+receiver build/package scripts. See the README for the Ascent VRX Max and Ascent VRX recipes.
