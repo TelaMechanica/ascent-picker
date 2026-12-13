@@ -401,7 +401,12 @@ class DeployHonesty(ReceiverAdapterBase):
             root = fixture / "picker"
             root.mkdir()
             (root / ".install-lock").mkdir()
-            (root / "config.txt").write_text("fixture config")
+            (root / "layout").mkdir()
+            preserved = {"config.txt": "fixture config", "layout/ascent_picker_geom": "geometry",
+                         "layout/ascent_picker_size": "size", "S99ar8030.orig": "original"}
+            for name, content in preserved.items():
+                (root / name).write_text(content)
+            (root / "runtime.log").write_text("transient")
             boot = fixture / "picker-boot"
             vendor = fixture / "vendor-initialization"
             script = b'#!/bin/sh\n[ "$1" = stop ]\n'
@@ -431,7 +436,10 @@ class DeployHonesty(ReceiverAdapterBase):
                 self.assertEqual(removed.returncode, 0, removed.stderr.decode())
                 self.assertEqual(removed.stdout.strip(), b"PICKER_FILES_REMOVED")
                 self.assertFalse(boot.exists())
-                self.assertEqual([item.name for item in root.iterdir()], [".install-lock"])
+                self.assertEqual({item.name for item in root.iterdir()},
+                                 {".install-lock", "config.txt", "layout", "S99ar8030.orig"})
+                for name, content in preserved.items():
+                    self.assertEqual((root / name).read_text(), content)
                 self.assertEqual(vendor.read_text(), "vendor setup\nnice -n -6 /ar8030soc/ar_ldy_gnd\n"
                                                      "different widget setup\n")
 

@@ -212,15 +212,17 @@ def unload(session):
 
 
 def _unload_command(*, probe=False):
-    owned_settings = ('config.txt', 'ascent.manifest', '.unloaded', 'runtime.log', 'overlay.log',
-                      'glassesui.log', 'supervisor.pid', 'S99ar8030.orig')
-    allow = '|'.join((*FILES, *owned_settings))
+    # The runtime and its boot files are removable. Keep the operator's
+    # settings, layout and original vendor startup backup for the next load.
+    removable = ('ascent.manifest', '.unloaded', 'runtime.log', 'overlay.log',
+                 'glassesui.log', 'supervisor.pid')
+    allow = '|'.join((*FILES, *removable, 'config.txt', 'S99ar8030.orig'))
     checks = []
     for name, digest in MAX_PAYLOAD_DIGESTS.items():
         file = f'{ROOT}/{name}'
         checks.extend((f'test -f {file}', f'test ! -L {file}',
                        f"""test "$(sha256sum {file} | cut -d ' ' -f1)" = {digest}"""))
-    paths = ' '.join(f'{ROOT}/{name}' for name in (*FILES, *owned_settings))
+    paths = ' '.join(f'{ROOT}/{name}' for name in (*FILES, *removable))
     guard = rf"""set -e
     test ! -L {ROOT}
     test "$(readlink -f {ROOT})" = {ROOT}
@@ -280,11 +282,7 @@ def _unload_command(*, probe=False):
         ({detach})
     fi
     rm -f {paths}
-    if [ -d {ROOT}/layout ]; then
-        rm -f {ROOT}/layout/ascent_picker_geom {ROOT}/layout/ascent_picker_size
-        rmdir {ROOT}/layout
-    fi
-    for path in {paths} {BOOT_SCRIPT} {ROOT}/layout; do
+    for path in {paths} {BOOT_SCRIPT}; do
         test ! -e "$path"
         test ! -L "$path"
     done
