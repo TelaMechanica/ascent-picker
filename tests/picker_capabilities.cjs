@@ -17,3 +17,22 @@ assert.deepEqual(observe({operations:{}}), {label:'MAX WF', select:false, apply:
 for (const invalid of [{receiver_session:null}, {receiver_session:{receiver_id:'fixture'}}, {schema:'other'}]) {
   assert.deepEqual(observe(invalid), {label:'', select:false, apply:false});
 }
+
+// Exercise the discovery view without starting the browser session.
+{
+  const source = require('node:fs').readFileSync(require.resolve('../widget/picker.js'), 'utf8');
+  const code = source.slice(source.indexOf('const esc ='), source.indexOf('function noticeHtml('))
+    + source.slice(source.indexOf('function pickerDiscoveryPanel('), source.indexOf('function pickerBarCanvas('));
+  const render = require('node:vm').runInNewContext(code + '\npickerDiscoveryPanel');
+  const candidates = Array.from({length:100}, (_, i) => ({bb_id:'saved-' + i, nickname:null}));
+  const report = {connected:true, fleet_readable:true, candidates};
+  const idle = render(report);
+  assert.match(idle, /Live VTX identity unavailable/);
+  assert.doesNotMatch(idle, /saved-|<table|UNNAMED/);
+  candidates[7].nickname = '<Example>';
+  const active = render({...report, linked_bb_id:'saved-7'});
+  assert.match(active, /&lt;Example&gt;.*saved-7/);
+  assert.doesNotMatch(active, /saved-8|<Example>|<table/);
+  assert.match(active, /pickerRescan/);
+  assert.equal(candidates.length, 100);
+}

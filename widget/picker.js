@@ -384,23 +384,14 @@ function pickerDiscoveryPanel(disc) {
       + `<div class="toolbar">${rescan}</div>`);
   const cand = disc.candidates || [];
   const idle = !disc.link || disc.link === 'IDLE' || disc.link === 'NONE';
-  let live;
-  if (disc.linked_bb_id) live = `<p class="good">Connected now: <code>${esc(disc.linked_bb_id)}</code></p>`;
-  else if (!idle) live = `<p class="muted">A VTX is connected, but the link does not report which one. Power on just the one you want to identify; it is the live row.</p>`;
-  else live = `<p class="muted">Live VTX identity unavailable.</p>`;
-  let rows = '';
-  for (const c of cand) {
-    const liveTag = c.linked ? valText('● LIVE', 'good') : '';
-    const nm = c.nickname ? esc(c.nickname) : '<span class="muted">(UNNAMED — name it in MANAGE FLEET)</span>';
-    rows += `<tr><td><code>${esc(c.bb_id)}</code> ${liveTag}</td><td>${nm}</td></tr>`;
-  }
-  const table = cand.length
-    ? `<table><thead><tr><th>VTX BB ID</th><th>NICKNAME</th></tr></thead><tbody>${rows}</tbody></table>`
-    : `<p class="muted">No bound VTXs were found.</p>`;
-  return panel('CONNECTED VTX',
-    `<p class="muted">Name bound VTXs in Ascent Control under Manage Fleet.</p>`
-    + live + table
-    + `<div class="toolbar">${rescan}</div>`);
+  const current = disc.linked_bb_id;
+  const named = current && cand.find(c => c.bb_id === current)?.nickname;
+  const live = current
+    ? `<p class="good">${named ? esc(named) + ' · ' : ''}<code>${esc(current)}</code></p>`
+    : `<p class="muted">${idle ? 'Live VTX identity unavailable.' : 'Link active. VTX identity unavailable.'}</p>`;
+  // Saved candidates remain available in the cell editor. Only a positive
+  // live identity belongs here, even when the receiver has a full fleet.
+  return panel('CONNECTED VTX', live + `<div class="toolbar">${rescan}</div>`);
 }
 
 function pickerBarCanvas(d) {
