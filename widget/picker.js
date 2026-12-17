@@ -283,6 +283,8 @@ function paintPicker(d) {
 
   out += `<div class="toolbar"><button class="secondary" id="pickerApplyRuntime"`
     + `${(!pickerOperationAvailable(d, 'picker.config.apply') || state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
+  const visibility = pendingVisibility(d);
+  if (visibility !== undefined) out += notice('Apply config to ' + (visibility ? 'show' : 'hide') + ' Picker on this receiver.');
   if (state.pickerSaving) out += '<p class="muted">Saving configuration on this computer… Receiver Apply waits for this save.</p>';
   if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
   if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
@@ -451,6 +453,18 @@ function pickerSaveCfg(cfg) {
   }).finally(() => { state.pickerSaving = false; render(); });
 }
 
+function pickerVisibilityKey(doc) {
+  const session = doc?.runtime_capabilities?.receiver_session;
+  return session?.receiver_id && session.boot_id && 'config_digest' in doc && !doc.config_digest_reason
+    ? JSON.stringify([session.receiver_id, session.boot_id, doc.config_digest]) : null;
+}
+
+function pendingVisibility(doc) {
+  const edit = state.pickerVisibility;
+  return edit?.key && edit.key === pickerVisibilityKey(doc) && edit.visible === doc.config?.layout?.visible
+    ? edit.visible : undefined;
+}
+
 function bindPicker() {
   const rendered = state.picker;
   const permitted = key => rendered === state.picker
@@ -480,9 +494,11 @@ function bindPicker() {
     try {
       const resp = await fetch('/api/picker/config/apply', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expected_digest: (state.picker || {}).config_digest || null, target_powered: true }),
+        body: JSON.stringify({ expected_digest: (state.picker || {}).config_digest || null, target_powered: true,
+          visible: pendingVisibility(state.picker) }),
       });
       r = { ok: resp.ok, data: await resp.json() };
+      if (r.ok && r.data?.ok) state.pickerVisibility = null;
       state.pickerSelectMsg = {
         ok: !!(r.ok && r.data && r.data.ok),
         text: r.ok && r.data && r.data.ok
@@ -515,10 +531,18 @@ function bindPicker() {
     while (cfg.cell_icons.length <= slot) cfg.cell_icons.push('-');
     cfg.cell_icons[slot] = el.value; pickerSaveCfg(cfg);
   }));
-  $('#pickerVisible')?.addEventListener('change', e => {
+  $('#pickerVisible')?.addEventListener('change', async e => {
     const cfg = pickerCfgClone();
-    cfg.layout = { ...cfg.layout, visible: e.target.checked };
-    pickerSaveCfg(cfg);
+    const visible = e.target.checked;
+    const key = pickerVisibilityKey(rendered);
+    cfg.layout = { ...cfg.layout, visible };
+    state.pickerVisibility = null;
+    const saved = await pickerSaveCfg(cfg);
+    if (key && key === pickerVisibilityKey(saved) && saved.config?.layout?.visible === visible)
+      state.pickerVisibility = {key, visible};
+    else if (saved)
+      state.pickerSelectMsg = {ok:false, text:'Visibility saved locally. Check the receiver and choose visibility again before applying.'};
+    if (saved) render();
   });
   $('#pickerIconStyle')?.addEventListener('change', e => {
     const cfg = pickerCfgClone(); cfg.layout = cfg.layout || {};
