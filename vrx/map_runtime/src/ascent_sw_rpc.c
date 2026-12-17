@@ -31,9 +31,9 @@ static int tcp_connect(au16 port, au64 deadline)
 }
 
 /* Fire a frame to a loopback port; optionally read a reply. Returns bytes read (>=0) or -1. */
-static int rpc_call(au16 port, const au8 *frame, int flen, au8 *resp, int rcap)
+static int rpc_timed(au16 port, const au8 *frame, int flen, au8 *resp, int rcap, au32 timeout)
 {
-    au64 deadline = a_now_ms() + 1500;
+    au64 deadline = a_now_ms() + timeout;
     int fd = tcp_connect(port, deadline);
     if (fd < 0) return -1;
     int sent = 0, n = 0, ok = 1;
@@ -59,6 +59,11 @@ static int rpc_call(au16 port, const au8 *frame, int flen, au8 *resp, int rcap)
     }
     close(fd);
     return ok ? n : -1;
+}
+
+static int rpc_call(au16 port, const au8 *frame, int flen, au8 *resp, int rcap)
+{
+    return rpc_timed(port, frame, flen, resp, rcap, 1500);
 }
 
 static int op_standby(void *ctx, int mode)
@@ -221,6 +226,18 @@ static int decode_status_link(const au8 *resp,int r,int *state)
     if (resp[5] != 1 || resp[6] != 0 || resp[7] != 0 || resp[8] != 0 || resp[link_off] > 2) return -1;
     *state=resp[link_off]; return 0;
 }
+/* Read-only observation, with a short deadline independent of switch recovery. */
+int a_sw_observe_peer(au32 work_id, au8 peer[4])
+{
+    au8 frame[32], response[512]; int state;
+    int n=a_sw_status_frame(work_id,frame,sizeof frame);
+    if (n<=0) return 0;
+    int r=rpc_timed(A_SW_RPC_PORT,frame,n,response,sizeof response,10);
+    if (decode_status_link(response,r,&state)<0 || state!=A_SW_LINK_CONNECT) return 0;
+    a_memcpy(peer,response+A_SW_USBPACK_HDR+254,4);
+    return 1;
+}
+
 static int op_read_link(void *ctx, int *state)
 {
     a_sw_rpc_ctx *c = (a_sw_rpc_ctx *)ctx;

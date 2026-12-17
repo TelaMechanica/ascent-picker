@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build only the exact classic Gnd485 Picker owner; does not contact hardware."""
+"""Build the Gnd485 Picker owner and overlay; does not contact hardware."""
 from pathlib import Path
 import argparse, hashlib, json, subprocess
 ROOT=Path(__file__).resolve().parents[1]
@@ -14,7 +14,11 @@ def build(libc,output,compiler='aarch64-linux-gnu-gcc'):
     cmd += [str(src/(name+'.c'))for name in MODULES]
     cmd += ['-nostdlib','-Wl,--gc-sections','-Wl,-z,max-page-size=4096','-Wl,--build-id=none','-Wl,-pie','-Wl,-e,_start','-Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1',str(libc)]
     subprocess.run(cmd,check=True)
-    record={'profile':'native-gnd485-19.2.14','classic_release':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'libc_sha256':libc_sha256,'sources':{p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()for p in [src/(name+'.c')for name in MODULES]+sorted(src.glob('*.h'))}}
+    overlay=output/'ascent_picker_overlay'
+    overlay_modules=['ascent_picker_probe','ascent_frame','ascent_pickerbar','ascent_render']
+    start=cmd.index(str(binary))
+    subprocess.run(cmd[:start]+[str(overlay)]+[str(src/(name+'.c')) for name in overlay_modules]+cmd[cmd.index('-nostdlib'):],check=True)
+    record={'overlay_sha256':hashlib.sha256(overlay.read_bytes()).hexdigest(),'profile':'native-gnd485-19.2.14','classic_release':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'libc_sha256':libc_sha256,'sources':{p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()for p in [src/(name+'.c')for name in MODULES+overlay_modules]+sorted(src.glob('*.h'))}}
     (output/'build.json').write_text(json.dumps(record,indent=2)+'\n')
     return record
 if __name__=='__main__':

@@ -10,6 +10,8 @@ int fixture_config_field(const char *text, ausize size, int field) {
     case 2: return cfg.rc_channel;
     case 3: return cfg.rc_enabled;
     case 4: return cfg.display_hidden;
+    case 5: return cfg.single_box;
+    case 6: return cfg.glyph_only;
     default: return -1;
     }
 }

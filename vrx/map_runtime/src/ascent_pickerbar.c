@@ -330,12 +330,6 @@ static void draw_cell(const a_canvas *cv, const a_pbar_cell *c,
 {
     if (w < 8 || h < 8) return;
 
-    int scale = 1;
-    if (h >= A_GLYPH_H * 3 + 10) scale = 3;
-    else if (h >= A_GLYPH_H * 2 + 8) scale = 2;
-    int adv = a_text_advance(scale);
-    int gh  = A_GLYPH_H * scale;
-
     au32 fg   = theme ? 0xFF101010u : 0xFFF2F2F6u;      /* normal content        */
     au32 tfg  = fg, icol = fg;
     au32 shadow;
@@ -373,8 +367,15 @@ static void draw_cell(const a_canvas *cv, const a_pbar_cell *c,
     int iconw = (c->icon != A_PICON_NONE) ? iconsz : 0;
     int avail = w - 2 * pad;
     int textroom = avail - iconw - gap;
-    int maxch = (adv > 0 && textroom > 0) ? textroom / adv : 0;
     int have = (int)a_strnlen(c->name, A_PBAR_MAX_NAME);
+    int scale = (h - 6) / A_GLYPH_H;
+    if (scale > 8) scale = 8;
+    if (have && scale > textroom / (have * a_text_advance(1)))
+        scale = textroom / (have * a_text_advance(1));
+    if (scale < 1) scale = 1;
+    int adv = a_text_advance(scale);
+    int gh = A_GLYPH_H * scale;
+    int maxch = textroom > 0 ? textroom / adv : 0;
     int drawn = have < maxch ? have : maxch;
     int tw = drawn * adv;
     int blockw = iconw + ((iconw && drawn) ? gap : 0) + tw;

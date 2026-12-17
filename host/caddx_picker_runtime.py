@@ -76,7 +76,9 @@ def parse(text: str) -> dict:
         if 'lifecycle' in fields:
             fields['lifecycle']=int(fields['lifecycle']);fields['loaded']=int(fields['loaded'])
             if fields['lifecycle']!=1 or fields['loaded']not in (0,1):raise ValueError('invalid Picker lifecycle')
-        for k in ('target', 'commanded'):
+        for k in ('target', 'commanded', 'linked'):
+            if k == 'linked' and k not in fields:
+                continue
             value = fields[k]
             if value != '-' and (not re.fullmatch(r'(?:[0-9A-F]{2}:){3}[0-9A-F]{2}', value)
                                  or value in {':'.join([pair] * 4) for pair in ('00', 'FF')}):
@@ -84,6 +86,9 @@ def parse(text: str) -> dict:
             fields[k] = None if value == '-' else value
     except (KeyError, TypeError) as e:
         raise ValueError('incomplete Picker status') from e
+    if fields.get('linked') and (fields['linked'] == '66:00:00:00' or fields['busy'] or
+                                 fields['faulted'] or not fields['enabled'] or not fields.get('loaded')):
+        raise ValueError('inconsistent live peer')
     if fields['target'] is not None and (not fields['enabled'] or fields['busy'] or fields['faulted']
             or fields['outcome'] != 1 or fields['phase'] != 5 or fields['cur'] < 0
             or fields['target'] != fields['commanded']):

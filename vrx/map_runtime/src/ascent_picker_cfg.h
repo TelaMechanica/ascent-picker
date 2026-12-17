@@ -37,6 +37,7 @@ typedef struct {
     int theme;
     char iconstyle[A_PCFG_LABEL];
     int rc_enabled;
+    int single_box, glyph_only;
     int display_hidden;        /* presentation only; never disables switching */
     int  rc_channel;            /* 1-based RC channel for headless selection; default 5 */
     int  ok;                    /* 0 => malformed, fail closed */

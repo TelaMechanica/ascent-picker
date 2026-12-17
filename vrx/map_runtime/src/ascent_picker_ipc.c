@@ -63,6 +63,16 @@ int a_pipc_format_status(const a_pctl *c, char *out, int cap)
     } else {
         put_str(out, cap, &pos, "-");
     }
+#if defined(ASCENT_CLASSIC_PAIR_RELEASE) || defined(ASCENT_HOSTED)
+    put_str(out,cap,&pos," linked=");
+    if (!c->busy && !c->faulted && !c->quiesced && c->linked_samples==3 &&
+        c->linked_slot>=0 && c->linked_slot<c->n_cfg) {
+        for (int i=0;i<4;i++) {
+            put_hex2(out,cap,&pos,c->cells[c->linked_slot].bbid[i]);
+            if(i<3) put_str(out,cap,&pos,":");
+        }
+    } else put_str(out,cap,&pos,"-");
+#endif
     put_str(out, cap, &pos, " busy="); put_uint(out, cap, &pos, c->busy ? 1u : 0u);
     put_str(out,cap,&pos," lifecycle=1 loaded="); put_uint(out,cap,&pos,c->quiesced ? 0u : 1u);
     put_str(out,cap,&pos," rc_enabled="); put_uint(out,cap,&pos,c->rc_enabled ? 1u : 0u);

@@ -1,5 +1,15 @@
 [
   {
+    "name": "picker_display",
+    "cwd": "vrx/map_runtime",
+    "sources": [
+      "tests/test_picker_display.c",
+      "src/ascent_pickerbar.c",
+      "src/ascent_render.c",
+      "src/ascent_geo.c"
+    ]
+  },
+  {
     "name": "switch",
     "cwd": "vrx/map_runtime",
     "sources": [

@@ -67,6 +67,11 @@ void a_pcfg_parse(const char *text, ausize len, a_pcfg *out)
             seen_header = 1;
             continue;
         }
+        if(starts_with(ls,le,"osd_mode ")) {
+            if(le-ls!=12 || (ls[9]!='0' && ls[9]!='1') || ls[10]!=' ' ||
+               (ls[11]!='0' && ls[11]!='1')) {out->ok=0;return;}
+            out->single_box=ls[9]-'0'; out->glyph_only=ls[11]-'0'; continue;
+        }
         if(starts_with(ls,le,"display_hidden ")) {
             au32 v=parse_u32(ls+15,le); if(v>1) {out->ok=0;return;}
             out->display_hidden=(int)v; continue;

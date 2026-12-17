@@ -220,7 +220,10 @@ function paintPicker(d) {
 
   const capabilities = globalThis.AscentPickerStatus.pickerCapabilities(d);
   if (advanced && capabilities.label) out += kv('Receiver profile', val(capabilities.label), false);
-  out += pickerDiscoveryPanel(state.pickerDiscover, !!d.runtime);
+  const peer = d.runtime?.linked;
+  const matched = peer && state.pickerDiscover?.candidates?.filter(c => c.bb_id === peer).length === 1 ? peer : null;
+  const discovery = state.pickerDiscover && {...state.pickerDiscover, linked_bb_id: matched, link: matched ? 'LINKED' : null};
+  out += pickerDiscoveryPanel(discovery, !!d.runtime);
 
   const styles = d.icon_styles || [], tokens = d.icon_tokens || [], iconStyle = layout.icon_style || 'vector';
   const discCand = (state.pickerDiscover && state.pickerDiscover.candidates) || [];
@@ -232,7 +235,7 @@ function paintPicker(d) {
   for (const c of cells) {
     const theseOpts = (c.bb_id && !cellOptBbs.has(c.bb_id))
       ? cellOpts.concat([{ bb_id: c.bb_id, nickname: c.bb_id }]) : cellOpts;
-    const sel = `<select class="text-input" data-cell="${c.slot}"><option value="">(empty)</option>`
+    const sel = `<select class="text-input" data-cell="${c.slot}"><option value="">-</option>`
       + theseOpts.map(o => `<option value="${esc(o.bb_id)}"${o.bb_id === c.bb_id ? ' selected' : ''}>${esc(o.nickname)}</option>`).join('')
       + `</select>`;
     const ic = c.icon || '-';
@@ -240,8 +243,9 @@ function paintPicker(d) {
       + `<option value="-"${(ic === '-' || !ic) ? ' selected' : ''}>(none)</option>`
       + tokens.map(tok => `<option value="${esc(tok)}"${ic === tok ? ' selected' : ''}>${esc(tok.toUpperCase())}</option>`).join('')
       + `</select>`;
-    const selBb = d.selected_target;
-    const active = (c.bb_id && selBb && c.bb_id === selBb) ? valText('SELECTED', 'good') : '';
+    const reportsLive = d.runtime && 'linked' in d.runtime;
+    const selBb = reportsLive ? matched : d.selected_target;
+    const active = (c.bb_id && selBb && c.bb_id === selBb) ? valText(reportsLive ? 'CONNECTED' : 'SELECTED', 'good') : '';
     const cellName = c.nickname || c.bb_id || '';
     const go = c.bb_id ? `<button class="secondary" data-select-cell="${c.slot}" data-select-name="${esc(cellName)}"${selectBlocked ? ' disabled' : ''}>SELECT</button>` : '';
     rows += `<tr><td>${c.slot + 1}</td><td>${sel}</td>${advanced ? `<td>${iconSel}</td>` : ''}<td>${active}</td><td>${go}</td></tr>`;
@@ -254,6 +258,9 @@ function paintPicker(d) {
     + `<p class="muted">Reducing the rack removes choices from the active configuration. Changes save on this computer. Apply them to update the receiver.</p>`
     + `<table><thead><tr><th>#</th><th>VTX (Fleet Management)</th>${advanced ? '<th>GLYPH</th>' : ''}<th></th><th></th></tr></thead>`
     + `<tbody>${rows}</tbody></table>`
+    + (advanced ? kvControl('OSD display', `<select class="text-input" id="pickerOsdMode"><option value="rack">Rack</option><option value="single"${layout.single_box ? ' selected' : ''}>Nickname only</option></select>`)
+        + kvControl('Glyph only', `<input type="checkbox" role="switch" id="pickerGlyphOnly"${layout.glyph_only ? ' checked' : ''}>`)
+        + '<p class="muted">Rack shows all slots. Nickname only shows the connected aircraft in one box. Glyph only replaces the text in either view. A dash means no match or missing glyph.</p>' : '')
     + ((d.hopper_refusals || []).length ? notice('A cell names a VTX this receiver cannot acquire.', 'warn') : ''));
 
   if (advanced || !d.rc_source?.available) out += pickerRcSourcePanel(d.rc_source);
@@ -294,7 +301,7 @@ function paintPicker(d) {
   const pPresent = !!d.runtime;
   const selBb = d.selected_target;
   const selLabel = selBb ? (d.selected_target_nickname || ((cellOpts.find(o => o.bb_id === selBb) || {}).nickname) || selBb) : null;
-  const linkedBb = sdisc && sdisc.linked_bb_id;
+  const linkedBb = matched;
   const linkedLabel = linkedBb ? (((cellOpts.find(o => o.bb_id === linkedBb) || {}).nickname) || linkedBb) : null;
   const gateRow = gate.in_flight ? kv('Switch', val('IN PROGRESS — verifying link', 'warnc'), false) : '';
   const currentSelectMsg = !state.pickerSelecting && (!state.pickerSelectMsg?.receiverContext || state.pickerSelectMsg.receiverContext === pickerResultContext())
@@ -363,6 +370,8 @@ function pickerActivationPanel(proj) {
       rows += `<tr><td>${(c.active_index ?? 0) + 1}</td><td>${name} <code>${esc(c.bb_id || '')}</code></td>`
         + `<td>${valText('VALID', 'good')}</td><td><strong>${c.center_us} µs</strong></td>`
         + `<td>${Number.isInteger(c.lower_us) && Number.isInteger(c.upper_us) ? esc(c.lower_us + '–' + c.upper_us + ' µs') : '—'}</td></tr>`;
+    } else if (!c.bb_id) {
+      rows += '<tr><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>';
     } else {
       rows += `<tr><td>—</td><td>${name} <code>${esc(c.bb_id || '')}</code></td>`
         + `<td>${valText('UNAVAILABLE', 'warnc')}</td>`
@@ -413,13 +422,13 @@ function pickerBarCanvas(d) {
   const layout = (d.config || {}).layout || {};
   if (layout.visible === false) return '<p class="muted">Saved preview: Picker hidden. RC choices are unchanged. Apply config to update the receiver.</p>';
   const cells = d.cells || [], theme = layout.theme || 'dark';
-  const peer = d.selected_target;
-  const n = layout.cells || cells.length || 3;
+  const peer = d.runtime?.linked;
+  const n = layout.single_box ? 1 : layout.cells || cells.length || 3;
   let inner = '';
   for (let i = 0; i < n; i++) {
-    const c = cells[i] || {};
+    const c = (layout.single_box ? cells.find(item => peer && item.bb_id === peer) : cells[i]) || {};
     const on = c.bb_id && peer && c.bb_id === peer;
-    const label = c.nickname || (c.bb_id || '—');
+    const label = !c.bb_id ? '-' : layout.glyph_only ? (c.icon || '-') : c.nickname || c.bb_id;
     inner += `<div class="canvas-label${on ? ' selected' : ''}">${esc(label)}</div>`;
   }
   return `<div id="pickerCanvas"><div id="pickerBar" class="${theme === 'light' ? 'light' : ''}">${inner}</div></div>`;
@@ -535,6 +544,13 @@ function bindPicker() {
     while (cfg.cell_icons.length <= slot) cfg.cell_icons.push('-');
     cfg.cell_icons[slot] = el.value; pickerSaveCfg(cfg);
   }));
+  for (const [id, key] of [['pickerOsdMode','single_box'], ['pickerGlyphOnly','glyph_only']]) {
+    $('#'+id)?.addEventListener('change', e => {
+      const cfg = pickerCfgClone();
+      cfg.layout = {...cfg.layout, [key]: key === 'single_box' ? e.target.value === 'single' : e.target.checked};
+      pickerSaveCfg(cfg);
+    });
+  }
   $('#pickerVisible')?.addEventListener('change', async e => {
     const cfg = pickerCfgClone();
     const visible = e.target.checked;

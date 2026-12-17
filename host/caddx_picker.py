@@ -357,7 +357,7 @@ class PickerLayout:
 
     def __init__(self, *, cells: int = 3, theme: str = THEME_DARK,
                  geometry: dict | None = None, icon_style: str = "vector",
-                 icon_scale: int = 100, visible: bool = True):
+                 icon_scale: int = 100, visible: bool = True, single_box: bool = False, glyph_only: bool = False):
         c = int(cells)
         if not 2 <= c <= MAX_SLOTS:
             raise PickerError("LAYOUT_BAD_CELLS",
@@ -368,6 +368,10 @@ class PickerLayout:
                               f"theme must be one of {THEMES}", {"theme": theme})
         if not isinstance(visible, bool):
             raise PickerError("LAYOUT_BAD_VISIBLE", "visible must be true or false")
+        if type(single_box) is not bool or type(glyph_only) is not bool:
+            raise PickerError("LAYOUT_BAD_OSD", "OSD options must be true or false")
+        self.single_box = single_box
+        self.glyph_only = glyph_only
         self.visible = visible
         self.cells = c
         self.theme = theme
@@ -398,14 +402,16 @@ class PickerLayout:
     def to_dict(self) -> dict:
         return {"cells": self.cells, "theme": self.theme,
                 "geometry": dict(self.geometry), "icon_style": self.icon_style,
-                "icon_scale": self.icon_scale, "visible": self.visible}
+                "icon_scale": self.icon_scale, "visible": self.visible,
+                "single_box": self.single_box, "glyph_only": self.glyph_only}
 
     @classmethod
     def from_dict(cls, d: dict) -> "PickerLayout":
         d = d or {}
         return cls(cells=d.get("cells", 3), theme=d.get("theme", THEME_DARK),
                    geometry=d.get("geometry"), icon_style=d.get("icon_style", "vector"),
-                   icon_scale=d.get("icon_scale", 100), visible=d.get("visible", True))
+                   icon_scale=d.get("icon_scale", 100), visible=d.get("visible", True),
+                   single_box=d.get("single_box", False), glyph_only=d.get("glyph_only", False))
 
 
 class PickerConfig:

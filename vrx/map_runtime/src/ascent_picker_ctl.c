@@ -14,6 +14,7 @@ void a_pctl_init(a_pctl *c, au32 hold_stable_ms)
     c->hold_stable_ms = hold_stable_ms;
     c->cur_cell = A_CELL_INVALID;
     c->verified_cell = A_CELL_INVALID;
+    c->observed_slot = c->linked_slot = A_CELL_INVALID;
     c->pending_cell = A_CELL_INVALID;
     c->reason = A_PCTL_DISABLED_MALFORMED;
 }
@@ -69,6 +70,8 @@ static int do_commit(a_pctl *c, const a_pctl_ops *ops, int active_cell,
                      const au8 target[4], a_sw_result *res)
 {
     if (c->busy || c->faulted) return 0;
+    c->linked_slot = c->observed_slot = A_CELL_INVALID;
+    c->linked_samples = 0;
     c->busy = 1;
     c->rc_fresh=0; c->rc_pwm_us=0; /* A synchronous handoff invalidates the input snapshot. */
     c->last_switch_ms=0; c->last_acquire_ms=0;

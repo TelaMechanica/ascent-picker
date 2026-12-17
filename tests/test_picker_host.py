@@ -92,6 +92,20 @@ class PickerHostBase(unittest.TestCase):
                                     "entries": entries}), encoding="utf-8")
 
 
+class DisplayOptions(PickerHostBase):
+    def test_live_peer_and_modes(self):
+        rx = FakeReceiver([bbid(1), bbid(2)])
+        self._save({"layout": {"single_box": True, "glyph_only": True}})
+        self.assertFalse(picker_app.config_apply({}, rx)["ok"])
+        self.assertFalse(hasattr(rx, "last_text"))
+        rx.picker_status = lambda: {"linked": bbid(2), "target": bbid(1), "enabled": True}
+        self.assertEqual(picker_app.discover(rx)["linked_bb_id"], bbid(2))
+        self.assertTrue(picker_app.config_apply({}, rx)["ok"])
+        self.assertIn("osd_mode 1 1", rx.last_text)
+        rx.picker_status = lambda: {"linked": None, "target": bbid(1)}
+        self.assertIsNone(picker_app.discover(rx)["linked_bb_id"])
+
+
 class OfflineConfigSurface(PickerHostBase):
     def test_document_works_with_no_receiver_and_names_the_reason(self):
         doc = picker_app.document(None)

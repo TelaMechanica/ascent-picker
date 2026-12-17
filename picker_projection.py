@@ -68,7 +68,7 @@ def deployable_config(projection: dict) -> dict:
     active.sort(key=lambda c: c['active_index'])
     return {'schema': projection.get('schema', SCHEMA), 'enabled': bool(projection.get('enabled')), 'active_valid_count': len(active), 'cells': [{'order': c['active_index'], 'bb_id': c['bb_id'], 'label': c.get('nickname') or c['bb_id'], 'glyph': c.get('glyph')} for c in active]}
 
-def serialize_config(projection: dict, *, hold_ms=120, cooldown_ms=0, rc_channel=5, rc_enabled=False, theme='dark', icon_style='vector', icon_scale=100, visible=True) -> str:
+def serialize_config(projection: dict, *, hold_ms=120, cooldown_ms=0, rc_channel=5, rc_enabled=False, theme='dark', icon_style='vector', icon_scale=100, visible=True, single_box=False, glyph_only=False) -> str:
     """Exact freestanding parser wire format; labels cannot inject directives."""
     hold_ms, rc_channel = (int(hold_ms), int(rc_channel))
     if not 0 <= hold_ms <= 5000 or not 1 <= rc_channel <= 16:
@@ -88,6 +88,10 @@ def serialize_config(projection: dict, *, hold_ms=120, cooldown_ms=0, rc_channel
     if not isinstance(visible, bool):
         raise ValueError('invalid Picker display visibility/count')
     lines.append(f'display_hidden {int(not visible)}')
+    if type(single_box) is not bool or type(glyph_only) is not bool:
+        raise ValueError('invalid OSD options')
+    if single_box or glyph_only:
+        lines.append(f'osd_mode {int(single_box)} {int(glyph_only)}')
     cells = projection.get('cells', [])
     if len(cells) > 8:
         raise ValueError('invalid Picker configured cell count')

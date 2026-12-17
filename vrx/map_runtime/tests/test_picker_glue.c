@@ -113,6 +113,16 @@ int main(void)
         char osd[512]; int n=a_posd_format(&c,&cfg,osd,sizeof osd);
         CHECK(n>0, "osd text produced");
         CHECK(osd[0]=='s'&&osd[5]=='1', "enabled => show 1");
+        CHECK(!strstr(osd,"cell 1 "), "requested or previously selected aircraft cannot light the bar");
+        for(int i=1;i<=3;i++) a_posd_observe(&c,A,200*i);
+        a_posd_format(&c,&cfg,osd,sizeof osd);
+        CHECK(strstr(osd,"cell 1 - A")!=0,"live A overrides last verified switch to B");
+        a_posd_observe(&c,B,800);
+        a_posd_format(&c,&cfg,osd,sizeof osd);
+        CHECK(!strstr(osd,"cell 1 "),"drop highlight during transition");
+        a_posd_observe(&c,B,1000); a_posd_observe(&c,B,1200);
+        a_posd_format(&c,&cfg,osd,sizeof osd);
+        n=(int)strlen(osd);
         /* cell1 (B) should be the active one */
         int act=0; for(int i=0;i+9<=n;i++) if(osd[i]=='c'&&osd[i+5]=='1'&&osd[i+7]=='-'&&osd[i+9]=='B') act=1;
         CHECK(act, "current cell B marked active");
@@ -151,6 +161,34 @@ int main(void)
         CHECK(strstr(out,"cooldown 0\n")!=0,"ongoing switch does not display stale advisory");
         c.rc_protocol=2;c.rc_pwm_us=1833;a_pipc_format_status(&c,out,sizeof out);
         CHECK(strstr(out,"rc_proto=2 rc_us=1833 cooldown_ms=12500")!=0,"IPC exposes source, selected channel PWM and advisory");
+    }
+    {
+        a_pctl c; a_pctl_init(&c,0);
+        au8 ids[4][4]={{0},{0},{0},{2,3,4,5}};
+        a_memcpy(ids[0],A,4); a_memcpy(ids[2],B,4);
+        au8 t2[2][4]; a_memcpy(t2[0],A,4); a_memcpy(t2[1],B,4);
+        a_pctl_set_config(&c,ids,4,t2,2);
+        a_pcfg cfg; char out[512];
+        const char *doc="ascent_picker_rt v1\nosd_mode 1 1\nempty\nempty\n";
+        a_pcfg_parse(doc,strlen(doc),&cfg);
+        CHECK(cfg.ok && cfg.single_box && cfg.glyph_only, "parse single glyph mode");
+        cfg.n=4; strcpy(cfg.cells[2].label,"Bravo"); strcpy(cfg.cells[2].glyph,"star");
+        for(int i=1;i<=3;i++) a_posd_observe(&c,B,i*200);
+        a_posd_format(&c,&cfg,out,sizeof out);
+        CHECK(!strcmp(strstr(out,"cell "),"cell 1 star\n"),"only the linked glyph at boot");
+        cfg.glyph_only=0;
+        a_posd_format(&c,&cfg,out,sizeof out);
+        CHECK(!strcmp(strstr(out,"cell "),"cell 1 - Bravo\n"),"one nickname");
+        cfg.single_box=0;cfg.glyph_only=1;
+        a_posd_format(&c,&cfg,out,sizeof out);
+        CHECK(strstr(out,"cell 0 - -\ncell 1 star\ncell 0 - Unavailable\n")!=0,"rack preserves empty and absent slots");
+        a_posd_observe(&c,0,800);
+        CHECK(c.linked_slot==-1,"loss clears immediately");
+        a_posd_observe(&c,B,1000);a_posd_observe(&c,B,1200);a_posd_observe(&c,B,2000);
+        CHECK(c.linked_slot==-1,"long gap drops old samples");
+        for(int i=11;i<=13;i++) a_posd_observe(&c,ids[3],i*200);
+        CHECK(c.linked_slot==-1,"unknown peer suppressed");
+        CHECK(!c.has_target && !c.has_command,"passive observation never commands RF");
     }
     return atest_report();
 }

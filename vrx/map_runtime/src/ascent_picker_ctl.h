@@ -60,6 +60,9 @@ typedef struct {
     au8  cur_target[4];
     int  has_target;                         /* verified identity only */
     int verified_cell;
+    /* Display only. Never feeds selection, debounce or RF decisions. */
+    int observed_slot, linked_slot, linked_samples;
+    au64 observed_at;
     int busy;
     int quiesced; /* lifecycle barrier, cleared only by process initialization */
     int faulted; /* unresolved transport/cleanup failure; ordinary recovered miss is not a lock */

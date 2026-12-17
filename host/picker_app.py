@@ -199,7 +199,10 @@ def discover(receiver: Receiver | None = None) -> dict:
     if not fleet.get("ok"):
         doc["reason"] = fleet.get("reason") or fleet.get("error") or "receiver fleet unreadable"
     nick = _nick_by_bb()
-    doc["candidates"] = [{"bb_id": bb, "nickname": nick.get(bb), "linked": False}
+    linked = (doc.get("runtime") or {}).get("linked")
+    if linked and cand.count(linked) == 1:
+        doc.update(linked_bb_id=linked, link="LINKED")
+    doc["candidates"] = [{"bb_id": bb, "nickname": nick.get(bb), "linked": bb == doc["linked_bb_id"]}
                          for bb in cand]
     return doc
 
@@ -245,6 +248,10 @@ def config_apply(body, receiver: Receiver | None = None) -> dict:
     if receiver is None:
         return {"ok": False, "reason": NO_RECEIVER}
     cfg = picker_store.load()
+    if cfg.layout.single_box or cfg.layout.glyph_only:
+        status, _ = _runtime(receiver)
+        if not status or "linked" not in status:
+            return {"ok": False, "reason": "Update the receiver Picker runtime to use the new OSD modes."}
     rc_enabled = cfg.binding.enabled and cfg.binding.mode == "bands"
     if cfg.binding.enabled and cfg.binding.mode not in (None, "bands"):
         return {"ok": False,
@@ -256,6 +263,7 @@ def config_apply(body, receiver: Receiver | None = None) -> dict:
         p, hold_ms=(body or {}).get("hold_ms", round(cfg.binding.hold_stable_s * 1000)),
         theme=cfg.layout.theme, icon_style=cfg.layout.icon_style,
         icon_scale=cfg.layout.icon_scale, visible=cfg.layout.visible,
+        single_box=cfg.layout.single_box, glyph_only=cfg.layout.glyph_only,
         cooldown_ms=round(getattr(cfg, "cooldown_s", 0) * 1000),
         rc_channel=cfg.binding.channel, rc_enabled=rc_enabled)
     result = receiver.compare_and_swap(text, (body or {}).get("expected_digest"))

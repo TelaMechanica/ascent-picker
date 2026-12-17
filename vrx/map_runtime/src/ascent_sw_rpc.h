@@ -20,6 +20,8 @@ typedef struct { au32 work_id; void (*service)(void *); void *service_ctx;
 #endif
 } a_sw_rpc_ctx;
 
+int a_sw_observe_peer(au32 work_id, au8 peer[4]);
+
 /* Populate `ops` so a_switch_execute drives the real loopback transports. */
 void a_sw_rpc_bind(a_sw_ops *ops, a_sw_rpc_ctx *ctx, au32 work_id);
 

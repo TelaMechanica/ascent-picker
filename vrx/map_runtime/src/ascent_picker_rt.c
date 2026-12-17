@@ -236,6 +236,14 @@ int a_picker_rt_main(void)
             a_sw_result res;
             a_pctl_on_source(&ctl, &ops, pwm_us, ctl.rc_fresh, rc.epoch, &res);
         }
+#ifdef ASCENT_CLASSIC_PAIR_RELEASE
+        au64 sample_time=a_now_ms();
+        if (sample_time-ctl.observed_at>=200 && !ctl.busy && ctl.enabled && !ctl.quiesced && !ctl.faulted) {
+            au8 peer[4];
+            int linked=a_sw_observe_peer(cc.rpc_ctx.work_id,peer);
+            a_posd_observe(&ctl,linked ? peer : 0,a_now_ms());
+        }
+#endif
         if (lfd >= 0) serve_ipc(lfd, &ctl, &ops);
         write_osd(&ctl, &cfg);
 

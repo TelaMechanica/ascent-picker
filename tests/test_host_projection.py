@@ -37,6 +37,15 @@ class ProjectionContract(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):cls.owned.cleanup()
 
+    def test_display_choices_round_trip(self):
+        for single in (False, True):
+            for glyph in (False, True):
+                doc=projection.serialize_config({'cells':[{},{}]},single_box=single,glyph_only=glyph).encode()
+                self.assertEqual(self.native.fixture_config_field(doc,len(doc),5),single)
+                self.assertEqual(self.native.fixture_config_field(doc,len(doc),6),glyph)
+        with self.assertRaises(ValueError):
+            projection.serialize_config({'cells':[]},glyph_only='yes')
+
     def test_read_only_centers_match_native_for_every_supported_host_cell(self):
         for count in range(1,9):
             for cell in range(1,count+1):
