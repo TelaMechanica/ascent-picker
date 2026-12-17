@@ -537,3 +537,18 @@ class DeployHonesty(ReceiverAdapterBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SparseRackStatus(unittest.TestCase):
+    def test_verified_position_uses_configured_cells_not_active_count(self):
+        from caddx_picker_runtime import parse
+        for cell in (3, 4):
+            line = _status_line(result="verified", target=bbid(1), commanded=bbid(1),
+                                cur=cell, outcome=1, phase=5)
+            with self.assertRaises(ValueError):
+                parse(line)
+            status = line.rstrip() + " configured=6 pwm_slots=1\n"
+            self.assertEqual(parse(status)["cur"], cell)
+            for invalid in (1, cell, 9):
+                with self.assertRaises(ValueError):
+                    parse(status.replace("configured=6", f"configured={invalid}"))

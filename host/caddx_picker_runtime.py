@@ -66,7 +66,9 @@ def parse(text: str) -> dict:
             raise ValueError('inconsistent Picker RC observation')
         if any(fields[k] not in (0, 1) for k in ('enabled', 'busy', 'faulted', 'rc_fresh', 'rc_enabled')):
             raise ValueError('invalid Picker boolean')
-        if not (0 <= fields['active'] <= 8 and -1 <= fields['cur'] < max(1, fields['active'])
+        # Native cur is a rack index. Only the populated, bound subset is active.
+        configured = int(fields.get('configured', fields['active']))
+        if not (0 <= fields['active'] <= configured <= 8 and -1 <= fields['cur'] < max(1, configured)
                 and 0 <= fields['outcome'] <= 5 and 0 <= fields['phase'] <= 6 and 0 <= fields['reason'] <= 2):
             raise ValueError('invalid Picker state range')
         if fields['result'] not in ('status', 'verified', 'busy', 'failed', 'refused','quiesced'):
