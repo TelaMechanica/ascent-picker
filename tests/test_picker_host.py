@@ -216,6 +216,32 @@ class SelectResolution(PickerHostBase):
 
 
 class WiredReceiverPaths(PickerHostBase):
+    def test_rack_visibility_roundtrip_and_legacy_default(self):
+        for count in (2, 6, 8):
+            picker_store.clear()
+            slots = [bbid(i + 1) for i in range(count)]
+            rx = FakeReceiver(slots)
+            self._save({"layout": {"cells": count}, "hopper": {"slots": slots}})
+            path = picker_store.store_path()
+            original = json.loads(path.read_text(encoding="utf-8"))
+            self.assertIs(original["config"]["layout"]["visible"], False)
+            for setting in (False, True, None):
+                layout = original["config"]["layout"]
+                if setting is None:
+                    del layout["visible"]
+                else:
+                    layout["visible"] = setting
+                path.write_text(json.dumps(original), encoding="utf-8")
+                expected = setting is not False
+                view = picker_app.document(rx)
+                self.assertIs(view["config"]["layout"]["visible"], expected)
+                self.assertEqual([c["bb_id"] for c in view["cells"]], slots)
+                self.assertTrue(picker_app.config_apply({}, rx)["ok"])
+                self.assertIn("display_hidden " + str(int(not expected)), rx.last_text.splitlines())
+                for slot in (count - 1, 0):
+                    self.assertTrue(picker_app.select({"slot": slot, "target_powered": True}, rx)["ok"])
+                    self.assertEqual(rx.last_request, slots[slot])
+
     def test_wired_receiver_drives_document_projection_and_select(self):
         self._save({"hopper": {"slots": [bbid(1), bbid(2)]},
                     "layout": {"cells": 2}})

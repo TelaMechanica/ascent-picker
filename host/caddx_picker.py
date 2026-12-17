@@ -439,7 +439,8 @@ class PickerConfig:
         self.firmware_sha = firmware_sha or None
         self.binding = binding or InputBinding()
         self.hopper = hopper or Hopper()
-        self.layout = layout or PickerLayout()
+        # New racks switch without an OSD. from_dict retains legacy visibility.
+        self.layout = layout or PickerLayout(visible=False)
         # Optional per-slot glyph (e.g. "skull"), aligned with hopper slots; "" or
         # "-" means no icon. Host metadata only -- the renderer maps an unknown name
         # to no icon. Bounded to the slot count.

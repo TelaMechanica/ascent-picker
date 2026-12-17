@@ -52,7 +52,7 @@ function kvControl(k, html) {
 
 /* ---- widget state ---- */
 const state = {
-  view: 'picker',
+  view: 'picker', advanced: window.parent === window,
   picker: null, pickerLoading: false,
   pickerDiscover: null, pickerDiscoverLoading: false,
   pickerProjection: null, pickerProjectionLoading: false,
@@ -191,6 +191,12 @@ function renderPicker() {
       .then(() => { state.pickerProjectionLoading = false; render(); });
   }
 
+  paintPicker(d);
+}
+
+// A presentation change must never initiate discovery or a receiver read.
+function paintPicker(d) {
+  const advanced = state.advanced;
   let out = '';
   if (!d) { $('#status').hidden = false; $('#status').textContent = 'Loading Picker…'; $('#content').hidden = true; return; }
   if (d.error) { showContent(notice(d.error, 'error')); return; }
@@ -213,19 +219,8 @@ function renderPicker() {
     + `that is not in this receiver’s fleet will not appear here and cannot be selected.</p>`);
 
   const capabilities = globalThis.AscentPickerStatus.pickerCapabilities(d);
-  if (capabilities.label) out += kv('Receiver profile', val(capabilities.label), false);
+  if (advanced && capabilities.label) out += kv('Receiver profile', val(capabilities.label), false);
   out += pickerDiscoveryPanel(state.pickerDiscover);
-
-  out += pickerRcSourcePanel(d.rc_source);
-  out += '<p class="muted">Picker switching uses VRX-local RC/PWM. Host HID does not switch Picker.</p>';
-  out += '<p class="muted">The RC table below describes saved configuration on this computer. It takes effect on the receiver only after Apply succeeds.</p>';
-  out += pickerActivationPanel(proj);
-  out += kv('Receiver active cells', d.runtime ? val(String(d.runtime.active), cellCountMismatch ? 'warnc' : '') : val('unknown', 'muted'), false);
-  out += `<div class="toolbar"><button class="secondary" id="pickerApplyRuntime"`
-    + `${(!pickerOperationAvailable(d, 'picker.config.apply') || state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
-  if (state.pickerSaving) out += '<p class="muted">Saving configuration on this computer… Receiver Apply waits for this save.</p>';
-  if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
-  if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
 
   const styles = d.icon_styles || [], tokens = d.icon_tokens || [], iconStyle = layout.icon_style || 'vector';
   const discCand = (state.pickerDiscover && state.pickerDiscover.candidates) || [];
@@ -249,33 +244,23 @@ function renderPicker() {
     const active = (c.bb_id && selBb && c.bb_id === selBb) ? valText('SELECTED', 'good') : '';
     const cellName = c.nickname || c.bb_id || '';
     const go = c.bb_id ? `<button class="secondary" data-select-cell="${c.slot}" data-select-name="${esc(cellName)}"${selectBlocked ? ' disabled' : ''}>SELECT</button>` : '';
-    rows += `<tr><td>${c.slot + 1}</td><td>${sel}</td><td>${iconSel}</td><td>${active}</td><td>${go}</td></tr>`;
+    rows += `<tr><td>${c.slot + 1}</td><td>${sel}</td>${advanced ? `<td>${iconSel}</td>` : ''}<td>${active}</td><td>${go}</td></tr>`;
   }
-  out += panel('BAR CELLS',
-    `<table><thead><tr><th>#</th><th>VTX (Fleet Management)</th><th>GLYPH</th><th></th><th></th></tr></thead>`
+  const cellSel = `<select class="text-input" id="pickerCells">`
+    + [2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${(layout.cells || 3) === n ? ' selected' : ''}>${n}</option>`).join('')
+    + `</select>`;
+  out += panel('VTX RACK',
+    kvControl('Configured choices', cellSel)
+    + `<p class="muted">Reducing the rack removes choices from the active configuration. Changes save on this computer. Apply them to update the receiver.</p>`
+    + `<table><thead><tr><th>#</th><th>VTX (Fleet Management)</th>${advanced ? '<th>GLYPH</th>' : ''}<th></th><th></th></tr></thead>`
     + `<tbody>${rows}</tbody></table>`
     + ((d.hopper_refusals || []).length ? notice('A cell names a VTX this receiver cannot acquire.', 'warn') : ''));
 
-  const styleSel = `<select class="text-input" id="pickerIconStyle">`
-    + styles.map(s => `<option value="${esc(s.name)}"${s.name === iconStyle ? ' selected' : ''}>${esc(s.label)}</option>`).join('')
-    + `</select>`;
-  out += panel('GLYPH STYLE',
-    `<p class="muted">The icon art used for cell glyphs. Pick a style; assign a glyph per cell above.</p>`
-    + kvControl('Style', styleSel));
-
-  const theme = layout.theme || 'dark';
-  const tbtn = (v, l) => `<button class="${theme === v ? 'action' : 'secondary'}" data-theme="${v}">${l}</button>`;
-  const cellSel = `<select class="text-input" id="pickerCells">`
-    + [2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${(layout.cells || 3) === n ? ' selected' : ''}>${n} cells</option>`).join('')
-    + `</select>`;
-  out += panel('BAR PREVIEW',
-    `<p class="muted">Read-only cell preview. Placement and size are edited in Ascent Control’s Widget Layout.</p>`
-    + pickerBarCanvas(d)
-    + kv('Saved Picker visibility', layout.visible === false ? 'Hidden' : 'Shown', false)
-    + kvControl('Configured choices', cellSel)
-    + `<p class="muted">Configured choices and theme save on this computer. Use APPLY CONFIG TO RECEIVER to update them. Configured choices controls both RC choices and bar cells; reducing it removes choices from the active configuration.</p>`
-    + kvControl('Theme', `<div class="segmented">${tbtn('dark', 'DARK')}${tbtn('light', 'LIGHT')}</div>`));
-
+  if (advanced || !d.rc_source?.available) out += pickerRcSourcePanel(d.rc_source);
+  if (advanced) out += '<p class="muted">Picker switching uses VRX-local RC/PWM. Host HID does not switch Picker.</p>';
+  out += '<p class="muted">The RC table below describes saved configuration on this computer. It takes effect on the receiver only after Apply succeeds.</p>';
+  out += pickerActivationPanel(proj);
+  if (advanced || cellCountMismatch) out += kv('Receiver active cells', d.runtime ? val(String(d.runtime.active), cellCountMismatch ? 'warnc' : '') : val('unknown', 'muted'), false);
   const bind = cfg.binding || {}, bmode = bind.enabled && bind.mode ? bind.mode : 'off';
   const rcModeSwitch = `<label class="switch-row"><span>Enable RC switching</span>`
     + `<input type="checkbox" role="switch" id="pickerRcMode"${bmode === 'bands' ? ' checked' : ''}><i></i></label>`;
@@ -293,6 +278,12 @@ function renderPicker() {
     + (bmode === 'carousel' ? notice('Saved button mode requires conversion to Switch mode before applying.', 'warn') : '')
     + `<p class="muted">The receiver parks the VTX being left, verifies stable CONNECT under the target-only candidate list, then restores the joined VTX. An unavailable target recovers once without retrying.</p>`);
 
+  out += `<div class="toolbar"><button class="secondary" id="pickerApplyRuntime"`
+    + `${(!pickerOperationAvailable(d, 'picker.config.apply') || state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
+  if (state.pickerSaving) out += '<p class="muted">Saving configuration on this computer… Receiver Apply waits for this save.</p>';
+  if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
+  if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
+
   const sdisc = state.pickerDiscover;
   const pPresent = !!d.runtime;
   const selBb = d.selected_target;
@@ -307,7 +298,7 @@ function renderPicker() {
       : pPresent ? valText('RESPONDING', 'good') : valText('STATUS UNAVAILABLE', 'warnc'))
     + (!pPresent && d.runtime_reason ? `<p class="muted">${esc(d.runtime_reason)}</p>` : '')
     + kv('Receiver RC mode', d.runtime ? val(d.runtime.rc_enabled ? 'Switch enabled' : 'Off') : val('unknown', 'muted'), false)
-    + kv('Commanded aircraft', (d.runtime && d.runtime.commanded) ? val(d.runtime.commanded) : val('none', 'muted'), false)
+    + (advanced ? kv('Commanded aircraft', (d.runtime && d.runtime.commanded) ? val(d.runtime.commanded) : val('none', 'muted'), false) : '')
     + kv(state.pickerSelecting ? 'Last observed selected aircraft' : 'Selected aircraft', selBb ? val(selLabel) : val(!d.runtime ? 'Selection observation unavailable' : d.runtime.faulted ? 'no verified selection after failed switch' : 'none selected yet', 'muted'), false)
     + kv('Live linked identity', linkedBb ? val(linkedLabel) : val('unavailable', 'muted'), false)
     + gateRow
@@ -316,6 +307,23 @@ function renderPicker() {
     + `<p class="muted">"Selected aircraft" is the target verified by the receiver runtime. "Live linked identity" is an advisory receiver read and is often unavailable while following — it never overrides the selection above.</p>`
     + ((sdisc && sdisc.connected && !pPresent) ? `<p class="muted">Selecting needs the on-unit picker on a connected receiver; config saves regardless.</p>` : ''));
 
+  if (advanced) {
+    const styleSel = `<select class="text-input" id="pickerIconStyle">`
+      + styles.map(s => `<option value="${esc(s.name)}"${s.name === iconStyle ? ' selected' : ''}>${esc(s.label)}</option>`).join('')
+      + `</select>`;
+    out += panel('GLYPH STYLE',
+      `<p class="muted">The icon art used for cell glyphs. Pick a style; assign a glyph per cell above.</p>`
+      + kvControl('Style', styleSel));
+
+    const theme = layout.theme || 'dark';
+    const tbtn = (v, l) => `<button class="${theme === v ? 'action' : 'secondary'}" data-theme="${v}">${l}</button>`;
+    out += panel('BAR PREVIEW',
+      `<p class="muted">Read-only cell preview. Placement and size are edited in Ascent Control’s Widget Layout.</p>`
+      + pickerBarCanvas(d)
+      + kvControl('Show Picker on the receiver', `<input type="checkbox" role="switch" id="pickerVisible"${layout.visible === false ? '' : ' checked'}>`)
+      + `<p class="muted">Use APPLY CONFIG TO RECEIVER to update the display. Hiding the bar keeps switching available.</p>`
+      + kvControl('Theme', `<div class="segmented">${tbtn('dark', 'DARK')}${tbtn('light', 'LIGHT')}</div>`));
+  }
   showContent(out); bindPicker();
   if (state.pickerSaving) $$('#content input, #content select, #content button').forEach(el => { el.disabled = true; });
 }
@@ -357,7 +365,7 @@ function pickerActivationPanel(proj) {
   }
   const table = (proj.cells || []).length
     ? `<table><thead><tr><th>#</th><th>VTX</th><th>ON THIS RECEIVER</th><th>EdgeTX CENTER (guide)</th><th>RC RANGE (approx.)</th></tr></thead><tbody>${rows}</tbody></table>`
-    : `<p class="muted">No VTX configured. Add aircraft to the cells below.</p>`;
+    : `<p class="muted">No VTX configured. Assign aircraft in VTX RACK.</p>`;
   return panel('RC MAPPING & ACTIVATION',
     head
     + `<p class="muted">The 1000–2000 µs RC range is divided evenly across the VALID VTX only. Centers are guides, not exact required values. A 10 µs boundary hysteresis prevents chatter. Invalid VTX get no PWM region and are never switched.</p>`
@@ -487,6 +495,11 @@ function bindPicker() {
     while (cfg.cell_icons.length <= slot) cfg.cell_icons.push('-');
     cfg.cell_icons[slot] = el.value; pickerSaveCfg(cfg);
   }));
+  $('#pickerVisible')?.addEventListener('change', e => {
+    const cfg = pickerCfgClone();
+    cfg.layout = { ...cfg.layout, visible: e.target.checked };
+    pickerSaveCfg(cfg);
+  });
   $('#pickerIconStyle')?.addEventListener('change', e => {
     const cfg = pickerCfgClone(); cfg.layout = cfg.layout || {};
     cfg.layout.icon_style = e.target.value; pickerSaveCfg(cfg);
@@ -569,10 +582,9 @@ render();
         theme.value = value;
         theme.dispatchEvent(new Event('change'));
       }
-      const advanced = document.querySelector('#advanced');
-      if (advanced && advanced.checked !== context.advanced) {
-        advanced.checked = context.advanced;
-        advanced.dispatchEvent(new Event('change'));
+      if (state.advanced !== context.advanced) {
+        state.advanced = context.advanced;
+        paintPicker(state.picker);
       }
     });
   }
