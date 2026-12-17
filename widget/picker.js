@@ -56,7 +56,7 @@ const state = {
   picker: null, pickerLoading: false,
   pickerDiscover: null, pickerDiscoverLoading: false,
   pickerProjection: null, pickerProjectionLoading: false,
-  pickerSelecting: false, pickerSaving: false, pickerRuntimePolling: false,
+  pickerSelecting: false, pickerSaving: false, pickerApplying: false, pickerRuntimePolling: false,
   pickerSelectMsg: null, pickerSelectRequest: null,
 };
 
@@ -284,8 +284,9 @@ function paintPicker(d) {
   out += `<div class="toolbar"><button class="secondary" id="pickerApplyRuntime"`
     + `${(!pickerOperationAvailable(d, 'picker.config.apply') || state.pickerSaving || gateBusy || d.runtime?.faulted || !projectionKnown || !('config_digest' in d) || d.config_digest_reason) ? ' disabled' : ''}>APPLY CONFIG TO RECEIVER</button></div>`;
   const visibility = pendingVisibility(d);
-  if (visibility !== undefined) out += notice('Apply config to ' + (visibility ? 'show' : 'hide') + ' Picker on this receiver.');
-  if (state.pickerSaving) out += '<p class="muted">Saving configuration on this computer… Receiver Apply waits for this save.</p>';
+  if (visibility !== undefined && !state.pickerApplying) out += notice('Apply config to ' + (visibility ? 'show' : 'hide') + ' Picker on this receiver.');
+  if (state.pickerApplying) out += '<p role="status">Applying Picker configuration to the receiver…</p>';
+  else if (state.pickerSaving) out += '<p role="status">Saving configuration on this computer…</p>';
   if (d.runtime_reason) out += notice(safeErr(d.runtime_reason), 'warn');
   if (d.runtime && d.runtime.faulted) out += notice('Stopped after a failed switch. Diagnose before changing config or restarting the runtime.', 'warn');
 
@@ -489,6 +490,8 @@ function bindPicker() {
       }
     } else if (!confirm('Apply receiver config? RC position changes can release the current video link.')) return;
     state.pickerSaving = true;
+    state.pickerApplying = true;
+    state.pickerSelectMsg = null;
     render();
     let r;
     try {
@@ -508,6 +511,7 @@ function bindPicker() {
     } catch (error) {
       state.pickerSelectMsg = { ok: false, text: 'Receiver config response unavailable; receiver outcome is unknown. ' + safeErr(error) };
     }
+    state.pickerApplying = false;
     state.pickerSaving = false;
     state.picker = null; render();
   });

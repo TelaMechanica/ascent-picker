@@ -15,6 +15,8 @@ async function exercise(bootChanged,allow,visibility){
     confirm:()=>allow,fetch:async(url,opts={})=>{
       max=Math.max(max,++active);
       calls.push(url);
+      if(url.endsWith('/save')||url.endsWith('/apply'))
+        assert.equal(vm.runInContext('state.pickerApplying',ctx),url.endsWith('/apply'));
       await new Promise(r=>setImmediate(r));active--;
       let data=structuredClone(doc);
       if(url.endsWith('discover'))data={receiver_configured:true,fleet_readable:++reads===2};
@@ -43,6 +45,7 @@ async function exercise(bootChanged,allow,visibility){
     vm.runInContext('bindPicker()',ctx);
   }
   await handlers.click();
+  assert.equal(vm.runInContext('state.pickerApplying',ctx),false);
   assert.equal(calls.filter(c=>c.endsWith('/save')).length,Number(allow)+Number(visibility!==undefined));
   assert.equal(calls.filter(c=>c.endsWith('/apply')).length,Number(allow&&!bootChanged));
   assert(!calls.some(c=>c.endsWith('select')));
