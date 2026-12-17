@@ -211,13 +211,6 @@ function paintPicker(d) {
   const cellCountMismatch = globalThis.AscentPickerStatus.cellCountMismatch(proj, d.runtime);
   const selectBlocked = !pickerOperationAvailable(d, 'picker.select') || gateBusy || pickerDisabled || cellCountMismatch || !!state.pickerSaving;
 
-  out += panel('PICKER',
-    `<p class="muted">Choose which aircraft VTX the goggles follow. Switching is a `
-    + `deliberate release of the active video link — a pilot action under your responsibility.</p>`
-    + `<p class="muted">Before a drone can be picked — it must be enrolled under MANAGE FLEET `
-    + `in Ascent Control and be in the connected receiver’s fleet (bound to this VRX). An aircraft `
-    + `that is not in this receiver’s fleet will not appear here and cannot be selected.</p>`);
-
   const capabilities = globalThis.AscentPickerStatus.pickerCapabilities(d);
   if (advanced && capabilities.label) out += kv('Receiver profile', val(capabilities.label), false);
   out += pickerDiscoveryPanel(state.pickerDiscover);

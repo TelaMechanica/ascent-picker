@@ -64,7 +64,9 @@ for (const invalid of [{receiver_session:null}, {receiver_session:{receiver_id:'
       render();
     `));
     const view = body.innerHTML;
-    assert.match(view,/VTX RACK/);
+    const titles = [...view.matchAll(/class="panel-title">([^<]+)/g)].map(m=>m[1]);
+    assert.deepEqual(titles.slice(0,2), ['CONNECTED VTX', 'VTX RACK']);
+    assert.ok(!titles.includes('PICKER'));
     assert.match(view,new RegExp('value="'+count+'" selected>'+count));
     assert.equal((view.match(/data-select-cell=/g)||[]).length,count);
     assert.doesNotMatch(view,/GLYPH|BAR PREVIEW|pickerIconStyle|data-cell-icon/);
