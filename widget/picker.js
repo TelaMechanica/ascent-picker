@@ -157,7 +157,7 @@ function renderPicker() {
       if (context !== pickerResultContext()) return;
       state.picker = host;
       render();
-      return fetchJson('/api/picker', true, 12000).then(receiver => {
+      return fetchJson('/api/picker', true, 30000).then(receiver => {
         if (context !== pickerResultContext()) return;
         state.picker = receiver && receiver.error
           ? { ...host, runtime_reason: receiver.message || receiver.error }
@@ -174,15 +174,22 @@ function renderPicker() {
       render();
     });
   }
-  if (state.pickerDiscover == null && !state.pickerDiscoverLoading) {
+  // Fleet, projection and document all use a single receiver transport.
+  // Never fan out their initial reads or replay a selection/configuration.
+  if (!state.pickerLoading && state.pickerDiscover == null && !state.pickerDiscoverLoading) {
     state.pickerDiscoverLoading = true;
     const context = pickerResultContext();
-    fetch('/api/picker/discover').then(r => r.json())
+    fetchJson('/api/picker/discover', false, 30000)
+      .then(j => {
+        if (context !== pickerResultContext() || !j.receiver_configured || j.fleet_readable ||
+            state.pickerSelecting || state.pickerSaving) return j;
+        return fetchJson('/api/picker/discover', false, 30000);
+      })
       .then(j => { if (context === pickerResultContext()) state.pickerDiscover = j; })
       .catch(() => { if (context === pickerResultContext()) state.pickerDiscover = { connected: false, reason: 'The backend did not answer.' }; })
       .then(() => { state.pickerDiscoverLoading = false; render(); });
   }
-  if (state.pickerProjection == null && !state.pickerProjectionLoading) {
+  if (!state.pickerLoading && !state.pickerDiscoverLoading && state.pickerProjection == null && !state.pickerProjectionLoading) {
     state.pickerProjectionLoading = true;
     const context = pickerResultContext();
     fetch('/api/picker/projection').then(r => r.json())
@@ -213,7 +220,7 @@ function paintPicker(d) {
 
   const capabilities = globalThis.AscentPickerStatus.pickerCapabilities(d);
   if (advanced && capabilities.label) out += kv('Receiver profile', val(capabilities.label), false);
-  out += pickerDiscoveryPanel(state.pickerDiscover);
+  out += pickerDiscoveryPanel(state.pickerDiscover, !!d.runtime);
 
   const styles = d.icon_styles || [], tokens = d.icon_tokens || [], iconStyle = layout.icon_style || 'vector';
   const discCand = (state.pickerDiscover && state.pickerDiscover.candidates) || [];
@@ -264,6 +271,9 @@ function paintPicker(d) {
     `<p class="muted">The receiver reads CRSF or MAVLink RC channels from its local serial mirror. The 1000–2000 µs range is divided `
     + `across active-valid VTX cells with ±10 µs boundary hysteresis. Manual SELECT and RC use the same receiver engine. Apply config to activate saved changes.</p>`
     + rcModeSwitch
+    + (bmode === 'bands' && d.runtime && !d.runtime.rc_fresh &&
+       d.runtime_capabilities?.receiver_profile?.definition_id === 'vrx.classic'
+        ? notice('No fresh RC input. Apply can turn off RC switching and save the rack for desktop use. You can enable RC again when input returns.', 'warn') : '')
     + kvControl('Receiver RC channel', rcChannelSelect)
     + kvControl('Stable hold (ms)', `<input class="text-input" id="pickerHold" type="number" min="0" max="5000" value="${Math.round((bind.hold_stable_s ?? 0.12) * 1000)}">`)
     + kvControl('Advisory cooldown (s)', `<input class="text-input" id="pickerCooldown" type="number" min="0" max="300" step="1" value="${cfg.cooldown_s ?? 0}">`)
@@ -366,11 +376,12 @@ function pickerActivationPanel(proj) {
     + (proj.enabled ? '' : notice('Picker is DISABLED until at least 2 configured VTX are in this receiver’s fleet. SELECT and headless RC switching are refused and the goggles bar is hidden in this state.', 'warn')));
 }
 
-function pickerDiscoveryPanel(disc) {
+function pickerDiscoveryPanel(disc, runtimeAvailable = false) {
   const rescan = `<button class="secondary" id="pickerRescan">RESCAN</button>`;
   if (disc == null) return panel('CONNECTED VTX', '<div class="empty">CHECKING RECEIVER…</div>');
   if (!disc.connected) {
-    const summary = disc.receiver_configured === true ? 'The configured receiver did not answer.'
+    const summary = runtimeAvailable ? 'Picker is running. Fleet data is unavailable. Rescan to refresh.'
+      : disc.receiver_configured === true ? 'Receiver status unavailable. Rescan to refresh.'
       : disc.receiver_configured === false ? 'Connect a receiver over USB to discover its bound VTXs.'
       : 'Receiver status is unavailable.';
     return panel('CONNECTED VTX',
@@ -446,7 +457,23 @@ function bindPicker() {
     && globalThis.AscentPickerStatus.pickerCapabilities(rendered)[key];
   $('#pickerApplyRuntime')?.addEventListener('click', async () => {
     if (state.pickerSaving || !permitted('apply') || !pickerOperationAvailable(state.picker, 'picker.config.apply')) return;
-    if (!confirm('Apply receiver config? RC position changes can release the current video link.')) return;
+    if (rendered.config?.binding?.enabled && rendered.runtime?.rc_fresh === false &&
+        rendered.runtime_capabilities?.receiver_profile?.definition_id === 'vrx.classic') {
+      if (!confirm('No fresh RC input. Turn off RC switching and apply this rack for desktop switching?')) return;
+      const cfg=pickerCfgClone();
+      cfg.binding.enabled=false;
+      cfg.binding.mode=null;
+      const saved=await pickerSaveCfg(cfg);
+      if (!saved?.config || saved.config.binding?.enabled !== false || saved !== state.picker ||
+          !pickerOperationAvailable(saved, 'picker.config.apply') || saved.config_digest_reason ||
+          saved.config_digest !== rendered.config_digest ||
+          !saved.runtime_capabilities?.receiver_session?.boot_id ||
+          saved.runtime_capabilities.receiver_session.boot_id !== rendered.runtime_capabilities.receiver_session.boot_id ||
+          saved.runtime_capabilities.receiver_session.receiver_id !== rendered.runtime_capabilities.receiver_session.receiver_id) {
+        state.pickerSelectMsg={ok:false,text:'Receiver config was not sent. Refresh the rack and check RC settings.'};
+        render(); return;
+      }
+    } else if (!confirm('Apply receiver config? RC position changes can release the current video link.')) return;
     state.pickerSaving = true;
     render();
     let r;
