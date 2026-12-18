@@ -248,10 +248,17 @@ def config_apply(body, receiver: Receiver | None = None) -> dict:
     if receiver is None:
         return {"ok": False, "reason": NO_RECEIVER}
     cfg = picker_store.load()
-    if cfg.layout.single_box or cfg.layout.glyph_only:
+    # Older receivers understand display_hidden but not the optional osd_mode
+    # record. Keep the saved presentation local when the bar is hidden.
+    single_box, glyph_only = cfg.layout.single_box, cfg.layout.glyph_only
+    if single_box or glyph_only:
         status, _ = _runtime(receiver)
-        if not status or "linked" not in status:
-            return {"ok": False, "reason": "Update the receiver Picker runtime to use the new OSD modes."}
+        if not isinstance(status, dict) or type(status.get("enabled")) is not bool:
+            return {"ok": False, "reason": "Picker status unavailable. Rescan before applying the rack."}
+        if "linked" not in status:
+            if cfg.layout.visible:
+                return {"ok": False, "reason": "This receiver could not confirm the selected display style. Hide the bar to keep switching, or use Rack with Glyph only off."}
+            single_box = glyph_only = False
     rc_enabled = cfg.binding.enabled and cfg.binding.mode == "bands"
     if cfg.binding.enabled and cfg.binding.mode not in (None, "bands"):
         return {"ok": False,
@@ -263,7 +270,7 @@ def config_apply(body, receiver: Receiver | None = None) -> dict:
         p, hold_ms=(body or {}).get("hold_ms", round(cfg.binding.hold_stable_s * 1000)),
         theme=cfg.layout.theme, icon_style=cfg.layout.icon_style,
         icon_scale=cfg.layout.icon_scale, visible=cfg.layout.visible,
-        single_box=cfg.layout.single_box, glyph_only=cfg.layout.glyph_only,
+        single_box=single_box, glyph_only=glyph_only,
         cooldown_ms=round(getattr(cfg, "cooldown_s", 0) * 1000),
         rc_channel=cfg.binding.channel, rc_enabled=rc_enabled)
     result = receiver.compare_and_swap(text, (body or {}).get("expected_digest"))

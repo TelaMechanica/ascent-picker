@@ -93,9 +93,31 @@ class PickerHostBase(unittest.TestCase):
 
 
 class DisplayOptions(PickerHostBase):
+    def test_hidden_rack_without_peer_reporting(self):
+        slots = [bbid(3), bbid(4), bbid(1), bbid(2), None, None]
+        for single, glyph in ((True, False), (False, True), (True, True)):
+            rx = FakeReceiver(slots[2:4])
+            self._save({"layout": {"cells": 6, "visible": False, "single_box": single,
+                                   "glyph_only": glyph}, "hopper": {"slots": slots}})
+            before = picker_store.load().to_dict()
+            self.assertTrue(picker_app.config_apply({}, rx)["ok"])
+            self.assertIn("display_hidden 1", rx.last_text.splitlines())
+            self.assertIn("rc_enabled 0", rx.last_text.splitlines())
+            self.assertNotIn("osd_mode", rx.last_text)
+            self.assertEqual(before, picker_store.load().to_dict())
+            for slot in (2, 3):
+                self.assertTrue(picker_app.select({"slot": slot, "target_powered": True}, rx)["ok"])
+                self.assertEqual(rx.last_request, slots[slot])
+
+    def test_missing_status_does_not_downgrade_display(self):
+        self._save({"layout": {"visible": False, "single_box": True}})
+        rx = FakeReceiver([bbid(1), bbid(2)], running=False)
+        self.assertFalse(picker_app.config_apply({}, rx)["ok"])
+        self.assertFalse(hasattr(rx, "last_text"))
+
     def test_live_peer_and_modes(self):
         rx = FakeReceiver([bbid(1), bbid(2)])
-        self._save({"layout": {"single_box": True, "glyph_only": True}})
+        self._save({"layout": {"visible": True, "single_box": True, "glyph_only": True}})
         self.assertFalse(picker_app.config_apply({}, rx)["ok"])
         self.assertFalse(hasattr(rx, "last_text"))
         rx.picker_status = lambda: {"linked": bbid(2), "target": bbid(1), "enabled": True}
