@@ -60,3 +60,30 @@ jobs:
           python3 tools/build_picker_widget.py "$out/standalone-repeat.zip"
           cmp "$out/standalone.zip" "$out/standalone-repeat.zip"
           python3 public-sdk/tools/privacy_review.py --root "$out"
+  max-graphics:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TelaMechanica/ascent-control
+          ref: 4f44afc6642abc170ec5c2b4daa0bc6eb6e873d3
+          path: public-sdk
+          persist-credentials: false
+      - name: Check optional Max graphics adapter
+        run: |
+          out=$(mktemp -d)
+          gcc -std=gnu11 -O1 -Wall -Wextra -Werror -DASCENT_HOSTED \
+            -fsanitize=address,undefined -fno-pie -no-pie \
+            -Ipublic-sdk/tools/widget_sources/vision -Ivrx/map_runtime/src \
+            vrx/sdk/test_picker_graphics.c vrx/map_runtime/src/ascent_frame.c -Wl,--wrap=a_frame_consumer_take -lm -o "$out/check"
+          "$out/check" "$out/frame"
+          gcc -std=gnu11 -O1 -DASCENT_HOSTED -fsanitize=address,undefined \
+            -c vrx/map_runtime/src/ascent_frame.c -o "$out/frame.o"
+          g++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-pie -no-pie -Ipublic-sdk/tools/widget_sources/vision -Ivrx/map_runtime/src \
+            -include vrx/sdk/picker_graphics.h -DAC_TEST_READER=ac_picker_take \
+            public-sdk/tests/vision_graphics_v3.cpp "$out/frame.o" -o "$out/host"
+          "$out/host" "$out/frame"

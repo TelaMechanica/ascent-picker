@@ -540,6 +540,15 @@ if __name__ == "__main__":
 
 
 class SparseRackStatus(unittest.TestCase):
+    def test_reserved_peer_is_not_a_live_link(self):
+        from caddx_picker_runtime import parse
+        line = _status_line(result="status").rstrip() + " lifecycle=1 loaded=1 linked="
+        reserved = ":".join(("66", "00", "00", "00"))
+        with self.assertRaisesRegex(ValueError, "inconsistent live peer"):
+            parse(line + reserved + "\n")
+        neighbor = reserved[:-1] + "1"
+        self.assertEqual(parse(line + neighbor + "\n")["linked"], neighbor)
+
     def test_verified_position_uses_configured_cells_not_active_count(self):
         from caddx_picker_runtime import parse
         for cell in (3, 4):

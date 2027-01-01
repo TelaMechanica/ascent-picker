@@ -4,6 +4,8 @@ import shlex
 import re
 
 PORT = 50126
+# Match the reserved unlinked value in a_posd_observe.
+_NO_PEER = bytes((0x66, 0, 0, 0)).hex(":").upper()
 
 
 class PickerRequestError(ValueError):
@@ -86,7 +88,7 @@ def parse(text: str) -> dict:
             fields[k] = None if value == '-' else value
     except (KeyError, TypeError) as e:
         raise ValueError('incomplete Picker status') from e
-    if fields.get('linked') and (fields['linked'] == '66:00:00:00' or fields['busy'] or
+    if fields.get('linked') and (fields['linked'] == _NO_PEER or fields['busy'] or
                                  fields['faulted'] or not fields['enabled'] or not fields.get('loaded')):
         raise ValueError('inconsistent live peer')
     if fields['target'] is not None and (not fields['enabled'] or fields['busy'] or fields['faulted']
